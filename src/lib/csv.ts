@@ -68,6 +68,12 @@ export function parseMileageCsv(text: string): MileageRecord[] {
     const key = `${rec.course}-${rec.section}-${rec.syy}-${rec.smtDivCd}`;
     if (seen.has(key)) throw new CsvError(`${line}행: 같은 과목·분반·학기가 중복됨 (${key})`);
     seen.add(key);
+    if (rec.cutoffMlg !== null) {
+      if (rec.applicants <= rec.capacity) throw new CsvError(`${line}행 cutoffMlg: 정원 미달 학기에 커트라인이 있음`);
+      if ((rec.minMlg !== null && rec.cutoffMlg < rec.minMlg) || (rec.maxMlg !== null && rec.cutoffMlg > rec.maxMlg)) {
+        throw new CsvError(`${line}행 cutoffMlg: 최저~최고 범위 밖 (${rec.cutoffMlg})`);
+      }
+    }
     if (rec.minMlg !== null && rec.maxMlg !== null && rec.minMlg > rec.maxMlg) {
       throw new CsvError(`${line}행: minMlg(${rec.minMlg})가 maxMlg(${rec.maxMlg})보다 큼`);
     }

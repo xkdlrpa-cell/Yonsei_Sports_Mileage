@@ -82,13 +82,18 @@ class AggregateRankTest(unittest.TestCase):
         a = aggregate_rank(rows, "2")
         self.assertEqual((a["rankCutoffMlg"], a["tiesAtCutoff"], a["rankZero"]), (12, 2, 1))
         self.assertEqual((a["admittedCount"], a["cutoffMlg"]), (0, None))  # 'Y' 없음
-        self.assertEqual(a["status"]["A"], {"count": 2, "minMlg": 12, "maxMlg": 36})
+        self.assertEqual(a["status"]["A"], {"count": 2, "minMlg": None, "maxMlg": None})  # 3명 미만은 값 숨김
         self.assertEqual(a["personalFieldsSeen"], [])
 
     def test_admitted_cutoff(self):
         rows = [{"mlgRank": str(i), "mlgVal": v, "mlgAppcsPrcesDivNm": f} for i, (v, f) in enumerate([("30", "Y"), ("6", "Y"), ("6", ""), ("1", "")], 1)]
         self.assertEqual(aggregate_rank(rows, "2")["cutoffMlg"], 6)
         self.assertIsNone(aggregate_rank(rows[:2], "5")["cutoffMlg"])  # 미달
+        self.assertIsNone(aggregate_rank(rows, "2", applicants="2")["cutoffMlg"])  # cnt 기준 미달이면 커트라인 없음
+
+    def test_small_status_hides_values(self):
+        a = aggregate_rank([{"mlgRank": "1", "mlgVal": "29", "mlgAppcsPrcesDivNm": ""}], "5")
+        self.assertEqual(a["status"]["(없음)"], {"count": 1, "minMlg": None, "maxMlg": None})
 
     def test_undersubscribed_has_no_cutoff(self):
         self.assertIsNone(aggregate_rank([{"mlgRank": "1", "mlgVal": "3"}], "10")["rankCutoffMlg"])
@@ -186,7 +191,7 @@ class ControlFlowTest(unittest.TestCase):
             raw_names = [p.name for p in (run / "raw").iterdir()]
             self.assertFalse(any("rank" in n for n in raw_names), raw_names)
             cut = (run / "cutoffs.csv").read_text(encoding="utf-8-sig")
-            self.assertIn("SLS1,01,2026,20,2,4,2,20,20,2", cut)
+            self.assertIn("SLS1,01,2026,20,2,4,2,20,20,2", cut)  # applicants = cnt(4)
             self.assertNotIn('"mlgRank"', cut)
             mileage = (run / "mileage_results.csv").read_text(encoding="utf-8-sig").splitlines()
             self.assertTrue(mileage[1].endswith(",20,"), mileage)  # cutoffMlg 20, majorQuotaFlag 빈 값

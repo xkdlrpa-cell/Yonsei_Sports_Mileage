@@ -12,7 +12,8 @@ import sys
 from pathlib import Path
 
 CODE = re.compile(r"SLS\d{4}-\d{2}-\d{2}")
-TERM = re.compile(r"(\d{4})-(\d)학기")
+TERM = re.compile(r"(\d{4})-(1학기|2학기|여름학기|겨울학기)")
+SEMESTER = {"1학기": "10", "여름학기": "11", "2학기": "20", "겨울학기": "21"}
 FIELDS = ["syy", "smtDivCd", "course", "section", "lab", "grade", "type", "credits", "name", "evaluation", "delivery"]
 
 
@@ -27,7 +28,7 @@ def parse_row(cells: list[str]) -> dict[str, str]:
     subj, sec, lab = cells[code_i].split("-")
     return {
         "syy": m.group(1),
-        "smtDivCd": {"1": "10", "2": "20"}[m.group(2)],
+        "smtDivCd": SEMESTER[m.group(2)],
         "course": subj,
         "section": sec,
         "lab": lab,

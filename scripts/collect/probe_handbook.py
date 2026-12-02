@@ -117,7 +117,7 @@ def _int(v: Any) -> int | None:
         return None
 
 
-def aggregate_rank(rows: list[dict[str, Any]], capacity: Any) -> dict[str, Any]:
+def aggregate_rank(rows: list[dict[str, Any]], capacity: Any, applicants: Any = None) -> dict[str, Any]:
     """학생별 순위 행을 집계값으로만 줄인다. 원본 행은 어디에도 저장하지 않는다.
 
     - status: 처리 구분(mlgAppcsPrcesDivNm)별 인원과 마일리지 최저·최고. 어떤 구분이 '수강 확정'인지 실측으로 판단하기 위한 값.
@@ -142,8 +142,17 @@ def aggregate_rank(rows: list[dict[str, Any]], capacity: Any) -> dict[str, Any]:
     if cap and len(ranked) >= cap:
         cutoff = _int(ranked[cap - 1].get("mlgVal"))
     admitted = [v for r in rows if str(r.get("mlgAppcsPrcesDivNm")) == ADMITTED for v in [_int(r.get("mlgVal"))] if v is not None]
-    oversubscribed = bool(cap) and len(rows) > (cap or 0)
+    # 정원 초과 여부는 사이트와 같은 기준(마일리지 결과의 신청 인원 cnt)으로 판단한다. 없으면 순위 행 수
+    appl = _int(applicants)
+    if appl is None:
+        appl = len(rows)
+    oversubscribed = bool(cap) and appl > (cap or 0)
+    # 한두 명뿐인 처리 구분의 최저·최고는 사실상 개인 값이라 남기지 않는다
+    for st in status.values():
+        if st["count"] < 3:
+            st["minMlg"] = st["maxMlg"] = None
     return {
+        "applicants": appl,
         "admittedCount": len(admitted),
         "cutoffMlg": min(admitted) if oversubscribed and admitted else None,
         "rows": len(rows),
@@ -308,11 +317,11 @@ def main(argv: list[str] | None = None) -> int:
                 }
                 if args.with_rank and res:
                     # 학생 단위 행은 메모리에서만 집계하고 버린다(파일·화면 출력 없음)
-                    agg = aggregate_rank(client.mileage_rank(course, syy, smt), res[0].get("atnlcPercpCnt"))
+                    agg = aggregate_rank(client.mileage_rank(course, syy, smt), res[0].get("atnlcPercpCnt"), res[0].get("cnt"))
                     result_entry["rank"] = agg
                     rank_rows.append(
                         {"course": course.subjtnb, "section": course.section, "syy": syy, "smtDivCd": smt,
-                         "capacity": agg["capacity"], "applicants": agg["rows"], "admittedCount": agg["admittedCount"],
+                         "capacity": agg["capacity"], "applicants": agg["applicants"], "admittedCount": agg["admittedCount"],
                          "cutoffMlg": agg["cutoffMlg"], "rankCutoffMlg": agg["rankCutoffMlg"], "tiesAtCutoff": agg["tiesAtCutoff"],
                          "status": json.dumps(agg["status"], ensure_ascii=False)}
                     )

@@ -1,5 +1,6 @@
 // 수강편람 화면을 실제 브라우저(Playwright)로 열어 스포츠응용산업전공 개설 과목 목록을 읽는다.
 // 사람이 화면에서 고르고 '조회'를 누르는 것과 같은 동작만 한다. 요청 암호화는 학교 페이지가 직접 한다.
+// 한 번 실행에 조회 버튼을 한 번만 누른다(학기 하나). 서버가 403·429·5xx를 주면 즉시 멈춘다.
 // 실행: node scripts/collect/fetch_catalog.js 2026 2학기 data/catalog/raw
 //   (Playwright 필요. 프록시 환경이면 HTTPS_PROXY 를 읽는다)
 // 결과: <출력폴더>/rows-<연도>-<학기>.txt (탭 구분, 그리드 한 행 = 한 줄)
@@ -18,6 +19,17 @@ const URL = "https://underwood1.yonsei.ac.kr/com/lgin/SsoCtr/initExtPageWork.do?
   const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
   const b = await chromium.launch(proxy ? { proxy: { server: proxy } } : {});
   const p = await (await b.newContext({ viewport: { width: 1600, height: 1000 }, locale: "ko-KR" })).newPage();
+  // 학교 서버가 거절(403·429·5xx)하면 즉시 멈춘다. 재시도하지 않는다
+  let blocked = null;
+  p.on("response", (r) => {
+    if (r.url().includes("yonsei.ac.kr") && (r.status() === 403 || r.status() === 429 || r.status() >= 500)) blocked = `${r.status()} ${r.url()}`;
+  });
+  const checkBlocked = async () => {
+    if (blocked) {
+      await b.close();
+      throw new Error(`서버가 거절해 멈춤: ${blocked}`);
+    }
+  };
   await p.goto(URL, { waitUntil: "networkidle", timeout: 60000 });
   await p.waitForTimeout(3000);
   const combos = p.getByRole("combobox");
@@ -51,11 +63,13 @@ const URL = "https://underwood1.yonsei.ac.kr/com/lgin/SsoCtr/initExtPageWork.do?
   // 연도는 스피너의 아래 화살표로 한 해씩 내린다(기본값은 최신 학년도)
   for (let w = 0; w < 10; w++) {
     const cur = await p.evaluate(() => document.elementFromPoint(190, 621)?.value);
+    if (!/^\d{4}$/.test(cur || "")) throw new Error(`연도 칸을 읽지 못함(${cur}). 화면 배치가 바뀌었을 수 있음`);
     if (cur === syy) break;
     if (Number(cur) < Number(syy)) throw new Error(`연도 ${syy} 로 맞추지 못함(현재 ${cur})`);
     await p.mouse.click(241, 630);
     await p.waitForTimeout(1500);
   }
+  await checkBlocked();
   await choose(2, "교육과학대학");
   await choose(3, "스포츠응용산업전공");
   await p.getByText("조회", { exact: true }).first().click();
@@ -64,6 +78,7 @@ const URL = "https://underwood1.yonsei.ac.kr/com/lgin/SsoCtr/initExtPageWork.do?
     const t = await p.evaluate(() => document.body.innerText);
     if (!/총건수: \[0\]/.test(t)) break;
   }
+  await checkBlocked();
   const total = await p.evaluate(() => (document.body.innerText.match(/총건수: \[(\d+)\]/) || [])[1]);
 
   // 그리드는 보이는 행만 그리므로 스크롤하며 모은다

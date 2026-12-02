@@ -89,6 +89,11 @@ describe("CSV 검증", () => {
     const text = "course,section,syy,smtDivCd,capacity,applicants,cutoffMlg\nSLS2002,01,2026,20,10,19,6\n";
     expect(parseMileageCsv(text)[0].cutoffMlg).toBe(6);
   });
+  it("미달 학기 커트라인·범위 밖 커트라인 거절", () => {
+    const h = "course,section,syy,smtDivCd,capacity,applicants,minMlg,maxMlg,cutoffMlg\n";
+    expect(() => parseMileageCsv(h + "A,01,2026,20,10,5,1,5,3\n")).toThrow(/미달/);
+    expect(() => parseMileageCsv(h + "A,01,2026,20,10,19,1,32,40\n")).toThrow(/범위 밖/);
+  });
   it("평균은 소수 허용", () => {
     expect(parseMileageCsv(header + "EX1,01,2025,10,40,30,,,,22.5,\n")[0].avgMlg).toBe(22.5);
   });
