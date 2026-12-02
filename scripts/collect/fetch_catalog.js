@@ -1,6 +1,6 @@
 // 수강편람 화면을 실제 브라우저(Playwright)로 열어 스포츠응용산업전공 개설 과목 목록을 읽는다.
 // 사람이 화면에서 고르고 '조회'를 누르는 것과 같은 동작만 한다. 요청 암호화는 학교 페이지가 직접 한다.
-// 한 번 실행에 조회 버튼을 한 번만 누른다(학기 하나). 서버가 403·429·5xx를 주면 즉시 멈춘다.
+// 한 번 실행에 조회 버튼을 한 번만 누른다(학기 하나). 서버가 403·429(또는 조회 요청에 5xx)를 주면 즉시 멈춘다.
 // 실행: node scripts/collect/fetch_catalog.js 2026 2학기 data/catalog/raw
 //   (Playwright 필요. 프록시 환경이면 HTTPS_PROXY 를 읽는다)
 // 결과: <출력폴더>/rows-<연도>-<학기>.txt (탭 구분, 그리드 한 행 = 한 줄)
@@ -22,7 +22,10 @@ const URL = "https://underwood1.yonsei.ac.kr/com/lgin/SsoCtr/initExtPageWork.do?
   // 학교 서버가 거절(403·429·5xx)하면 즉시 멈춘다. 재시도하지 않는다
   let blocked = null;
   p.on("response", (r) => {
-    if (r.url().includes("yonsei.ac.kr") && (r.status() === 403 || r.status() === 429 || r.status() >= 500)) blocked = `${r.status()} ${r.url()}`;
+    if (!r.url().includes("yonsei.ac.kr")) return;
+    // 403·429는 어디서든 차단으로 본다. 5xx는 조회 요청일 때만(페이지의 기기 확인 요청 findClientDevice.do는 평소에도 500을 줌)
+    const isQuery = /findAtnlcHandbList|findSchSlesHandbList/.test(r.url());
+    if (r.status() === 403 || r.status() === 429 || (isQuery && r.status() >= 500)) blocked = `${r.status()} ${r.url()}`;
   });
   const checkBlocked = async () => {
     if (blocked) {
@@ -31,19 +34,20 @@ const URL = "https://underwood1.yonsei.ac.kr/com/lgin/SsoCtr/initExtPageWork.do?
     }
   };
   await p.goto(URL, { waitUntil: "networkidle", timeout: 60000 });
-  await p.waitForTimeout(3000);
+  await p.waitForTimeout(5000);
   const combos = p.getByRole("combobox");
 
   async function choose(i, label) {
     const bb = await combos.nth(i).boundingBox();
     let texts = [];
-    for (const dx of [bb.width + 6, bb.width / 2, bb.width - 4]) {
+    for (const dx of [bb.width + 6, bb.width / 2, bb.width - 4, bb.width + 6, bb.width / 2]) {
       await p.mouse.click(bb.x + dx, bb.y + bb.height / 2);
-      await p.waitForTimeout(1000);
+      await p.waitForTimeout(1500);
       texts = await p.getByRole("option").allInnerTexts();
       if (texts.length) break;
       await p.keyboard.press("Escape");
     }
+    if (!texts.length) throw new Error(`콤보 ${i} 목록이 열리지 않음(화면 로딩 중일 수 있음)`);
     const opts = p.getByRole("option");
     let k = texts.findIndex((t) => t.trim() === label);
     for (let w = 0; k < 0 && w < 15; w++) {
@@ -61,14 +65,25 @@ const URL = "https://underwood1.yonsei.ac.kr/com/lgin/SsoCtr/initExtPageWork.do?
 
   await choose(0, smt);
   // 연도는 스피너의 아래 화살표로 한 해씩 내린다(기본값은 최신 학년도)
+  const yearInput = async () => {
+    const all = p.locator("input");
+    const n = await all.count();
+    for (let i = 0; i < n; i++) {
+      const v = await all.nth(i).inputValue().catch(() => "");
+      if (/^\d{4}$/.test(v) && (await all.nth(i).isVisible())) return all.nth(i);
+    }
+    throw new Error("연도 칸을 찾지 못함. 화면 배치가 바뀌었을 수 있음");
+  };
   for (let w = 0; w < 10; w++) {
-    const cur = await p.evaluate(() => document.elementFromPoint(190, 621)?.value);
-    if (!/^\d{4}$/.test(cur || "")) throw new Error(`연도 칸을 읽지 못함(${cur}). 화면 배치가 바뀌었을 수 있음`);
+    const input = await yearInput();
+    const cur = await input.inputValue();
     if (cur === syy) break;
     if (Number(cur) < Number(syy)) throw new Error(`연도 ${syy} 로 맞추지 못함(현재 ${cur})`);
-    await p.mouse.click(241, 630);
+    const bb = await input.boundingBox();
+    await p.mouse.click(bb.x + bb.width + 8, bb.y + bb.height * 0.75); // 스피너 아래 화살표
     await p.waitForTimeout(1500);
   }
+  if ((await (await yearInput()).inputValue()) !== syy) throw new Error(`연도 ${syy} 로 맞추지 못함`);
   await checkBlocked();
   await choose(2, "교육과학대학");
   await choose(3, "스포츠응용산업전공");
