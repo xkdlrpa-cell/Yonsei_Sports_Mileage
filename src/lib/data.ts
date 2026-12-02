@@ -1,21 +1,49 @@
 import "server-only";
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
-import { parseCoursesCsv, parseMileageCsv } from "./csv";
+import { parseCatalogCsv, parseCoursesCsv, parseMileageCsv, parseSectionNames } from "./csv";
 import type { Course, MileageRecord } from "./types";
 
-export type DataSource = "supabase" | "sample-csv";
+export type DataSource = "supabase" | "collected-csv" | "sample-csv";
 
 export interface Dataset {
   source: DataSource;
   courses: Course[];
   records: MileageRecord[];
+  /** "학정번호-분반" → 분반 이름. 수집 데이터일 때만 채워진다 */
+  sectionNames: Record<string, string>;
 }
 
-/** 환경변수가 둘 다 있으면 Supabase, 아니면 data/sample 의 CSV를 쓴다 */
-export function pickSource(env: Record<string, string | undefined> = process.env): DataSource {
-  return env.NEXT_PUBLIC_SUPABASE_URL && env.NEXT_PUBLIC_SUPABASE_ANON_KEY ? "supabase" : "sample-csv";
+const COLLECTED = {
+  catalog: path.join(process.cwd(), "data", "catalog", "sls_sections.csv"),
+  mileage: path.join(process.cwd(), "data", "mileage", "sls_mileage.csv"),
+};
+
+async function exists(p: string): Promise<boolean> {
+  return access(p).then(
+    () => true,
+    () => false,
+  );
+}
+
+/**
+ * 환경변수가 둘 다 있으면 Supabase.
+ * 없으면 수집한 실제 CSV(data/catalog + data/mileage)가 있을 때 그것을, 없으면 data/sample 의 예시 CSV를 쓴다.
+ */
+export async function pickSource(env: Record<string, string | undefined> = process.env): Promise<DataSource> {
+  if (env.NEXT_PUBLIC_SUPABASE_URL && env.NEXT_PUBLIC_SUPABASE_ANON_KEY) return "supabase";
+  return (await exists(COLLECTED.catalog)) && (await exists(COLLECTED.mileage)) ? "collected-csv" : "sample-csv";
+}
+
+async function loadCollected(): Promise<Dataset> {
+  const [catalog, mileage] = await Promise.all([readFile(COLLECTED.catalog, "utf-8"), readFile(COLLECTED.mileage, "utf-8")]);
+  return {
+    source: "collected-csv",
+    courses: parseCatalogCsv(catalog),
+    records: parseMileageCsv(mileage),
+    sectionNames: parseSectionNames(catalog),
+  };
 }
 
 async function loadCsv(): Promise<Dataset> {
@@ -24,7 +52,7 @@ async function loadCsv(): Promise<Dataset> {
     readFile(path.join(dir, "courses.csv"), "utf-8"),
     readFile(path.join(dir, "mileage.csv"), "utf-8"),
   ]);
-  return { source: "sample-csv", courses: parseCoursesCsv(courses), records: parseMileageCsv(mileage) };
+  return { source: "sample-csv", courses: parseCoursesCsv(courses), records: parseMileageCsv(mileage), sectionNames: {} };
 }
 
 const PAGE = 1000;
@@ -67,6 +95,7 @@ async function loadSupabase(): Promise<Dataset> {
   }
   return {
     source: "supabase",
+    sectionNames: {},
     courses: c.data as Course[],
     records: mRows.map((r) => ({
       course: r.course,
@@ -86,5 +115,7 @@ async function loadSupabase(): Promise<Dataset> {
 }
 
 export async function loadDataset(): Promise<Dataset> {
-  return pickSource() === "supabase" ? loadSupabase() : loadCsv();
+  const source = await pickSource();
+  if (source === "supabase") return loadSupabase();
+  return source === "collected-csv" ? loadCollected() : loadCsv();
 }

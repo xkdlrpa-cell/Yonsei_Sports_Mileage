@@ -20,7 +20,7 @@
 
 ## 데이터
 
-환경변수가 없으면 `data/sample/*.csv`의 예시 데이터로 동작하고, 화면 위에 예시 데이터라는 안내가 뜬다. 예시 과목은 학정번호가 `EX`로 시작하며 실제 과목이 아니다.
+환경변수가 없으면 수집한 실제 데이터(`data/catalog/sls_sections.csv` + `data/mileage/sls_mileage.csv`)로 동작한다. 이 두 파일이 없으면 `data/sample/*.csv`의 예시 데이터를 쓰고 화면 위에 예시 데이터라는 안내가 뜬다(예시 과목은 `EX`로 시작).
 
 실제 데이터는 연세포탈 수강편람(로그인 없이 공개)에서 가져온다. 수집 스크립트는 `scripts/collect/`에 있으며 정섭의 맥에서 실행한다.
 
@@ -66,4 +66,7 @@ python scripts/collect/probe_handbook.py --codes SLS2002-01-00 --sysinst H1 --wi
 # 개설 과목 목록(학기마다 한 번). 원본 rows 파일은 교수명·강의실이 있어 커밋하지 않는다
 node scripts/collect/fetch_catalog.js 2026 2학기 data/catalog/raw
 python scripts/collect/build_catalog.py data/catalog/raw data/catalog/sls_sections.csv
+
+# 목록의 모든 분반 결과·커트라인 수집(6분반씩, 2초 간격, 차단 시 중단, 끝난 분반은 건너뜀)
+python scripts/collect/collect_cutoffs.py
 ```

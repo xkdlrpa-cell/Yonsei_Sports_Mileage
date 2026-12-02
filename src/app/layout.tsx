@@ -10,8 +10,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1 };
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  const sample = pickSource() === "sample-csv";
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const sample = (await pickSource()) === "sample-csv";
   return (
     <html lang="ko">
       <body>

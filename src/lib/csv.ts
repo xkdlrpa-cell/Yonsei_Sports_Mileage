@@ -3,7 +3,7 @@ import type { Course, CourseCategory, CourseKind, MileageRecord, SemesterCode } 
 
 const SEMESTERS: SemesterCode[] = ["10", "11", "20", "21"];
 const CATEGORIES: CourseCategory[] = ["전공필수", "전공선택", "전공기초", "기타"];
-const KINDS: CourseKind[] = ["이론", "실기", "혼합"];
+const KINDS: CourseKind[] = ["이론", "실기", "혼합", "미분류"];
 
 export class CsvError extends Error {}
 
@@ -98,4 +98,51 @@ export function parseCoursesCsv(text: string): Course[] {
       credits: intRequired(r.credits, "credits", line),
     };
   });
+}
+
+const TYPE_TO_CATEGORY: Record<string, CourseCategory> = { 전필: "전공필수", 전선: "전공선택", 전기: "전공기초" };
+
+/** 같은 학정번호인데 분반마다 이름이 다르면(예: UT세미나(주제)) 괄호 앞 공통 이름을 쓴다 */
+function commonName(names: string[]): string {
+  const uniq = [...new Set(names)];
+  if (uniq.length === 1) return uniq[0];
+  const bases = [...new Set(uniq.map((n) => n.replace(/\(.*$/, "").trim()))];
+  return bases.length === 1 && bases[0] ? bases[0] : uniq[uniq.length - 1];
+}
+
+/**
+ * 수강편람 화면에서 모은 개설 분반 목록(data/catalog/sls_sections.csv)을 과목 목록으로 바꾼다.
+ * 실기/이론 구분은 원본에 없어서 "미분류"로 둔다. 종별·학점·평가 방식은 가장 최근 학기 값을 쓴다.
+ */
+export function parseCatalogCsv(text: string): Course[] {
+  const byCode = new Map<string, Record<string, string>[]>();
+  rows(text).forEach((r, i) => {
+    if (!r.course || !r.name) throw new CsvError(`${i + 2}행: course 또는 name 이 비어 있음`);
+    const list = byCode.get(r.course) ?? [];
+    list.push(r);
+    byCode.set(r.course, list);
+  });
+  return [...byCode.entries()].map(([code, list]) => {
+    list.sort((a, b) => `${a.syy}${a.smtDivCd}`.localeCompare(`${b.syy}${b.smtDivCd}`));
+    const latest = list[list.length - 1];
+    return {
+      code: code.toUpperCase(),
+      name: commonName(list.map((r) => r.name)),
+      category: TYPE_TO_CATEGORY[latest.type] ?? "기타",
+      kind: "미분류" as CourseKind,
+      evaluation: latest.evaluation ?? "",
+      credits: Number(latest.credits) || 0,
+    };
+  });
+}
+
+/** 분반별 이름(최근 학기 기준). 키는 "학정번호-분반". 분반마다 주제가 다른 과목(UT세미나 등)에 쓴다 */
+export function parseSectionNames(text: string): Record<string, string> {
+  const out: Record<string, { term: string; name: string }> = {};
+  for (const r of rows(text)) {
+    const key = `${r.course.toUpperCase()}-${r.section}`;
+    const term = `${r.syy}${r.smtDivCd}`;
+    if (!out[key] || out[key].term <= term) out[key] = { term, name: r.name };
+  }
+  return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, v.name]));
 }

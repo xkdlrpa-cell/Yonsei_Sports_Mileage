@@ -40,13 +40,13 @@ export default async function Home() {
               const c = byCode.get(s.course);
               return (
                 <tr key={s.course}>
-                  <td>
-                    <Link href={`/courses/${s.course}`}>{c?.name ?? s.course}</Link>
+                  <td className="name-cell">
+                    <Link href={`/courses/${s.course}?section=${s.latest.section}`}>{c?.name ?? s.course}</Link>
                     <div className="muted" style={{ fontSize: 13 }}>{s.course}-{s.latest.section}</div>
                   </td>
                   <td>
                     {c && <span className="tag">{c.category}</span>}
-                    {c && <span className="tag">{c.kind}</span>}
+                    {c && c.kind !== "미분류" && <span className="tag">{c.kind}</span>}
                   </td>
                   <td>{termLabel(s.latest)}</td>
                   <td className="num">{s.latest.capacity}</td>
@@ -67,7 +67,7 @@ export default async function Home() {
           const c = byCode.get(s.course);
           return (
             <li key={s.course}>
-              <Link href={`/courses/${s.course}`} className="course-item">
+              <Link href={`/courses/${s.course}?section=${s.latest.section}`} className="course-item">
                 <div className="name">{c?.name ?? s.course}</div>
                 <div className="meta">
                   <span>{termLabel(s.latest)}</span>

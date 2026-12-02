@@ -38,15 +38,25 @@ function TrendChart({ rows }: { rows: MileageRecord[] }) {
   );
 }
 
-export default async function CoursePage({ params }: { params: Promise<{ code: string }> }) {
+export default async function CoursePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ code: string }>;
+  searchParams: Promise<{ section?: string }>;
+}) {
   const { code } = await params;
-  const { courses, records } = await loadDataset();
+  const { section: wanted } = await searchParams;
+  const { courses, records, sectionNames } = await loadDataset();
   const course = courses.find((c) => c.code === code.toUpperCase());
   const all = courseTrend(records, code.toUpperCase());
   if (!course && all.length === 0) notFound();
-  const sections = [...new Set(all.map((r) => r.section))];
+  const sections = [...new Set(all.map((r) => r.section))].sort();
   // 목록 화면과 같은 대표 분반(최근 학기에서 경쟁률이 가장 높은 분반)을 보여 준다
-  const section = summarizeCourses(all)[0]?.latest.section ?? sections[0];
+  // ?section= 이 있으면 그 분반, 없으면 목록 화면과 같은 대표 분반(최근 학기에서 경쟁률이 가장 높은 분반)
+  const section =
+    wanted && sections.includes(wanted) ? wanted : (summarizeCourses(all)[0]?.latest.section ?? sections[0]);
+  const sectionName = sectionNames[`${code.toUpperCase()}-${section}`];
   const rows = courseTrend(records, code.toUpperCase(), section);
   const last = rows[rows.length - 1];
 
@@ -54,10 +64,26 @@ export default async function CoursePage({ params }: { params: Promise<{ code: s
     <>
       <p className="muted" style={{ margin: "0 0 8px" }}><Link href="/">← 과목 목록</Link></p>
       <h1>{course?.name ?? code}</h1>
+      {sectionName && sectionName !== course?.name && <p style={{ margin: "0 0 4px", fontWeight: 600 }}>{sectionName}</p>}
       <p className="lead">
         {code.toUpperCase()}-{section}
-        {course && <> · {course.category} · {course.kind} · {course.evaluation} · {course.credits}학점</>}
+        {course && <> · {course.category}{course.kind !== "미분류" && ` · ${course.kind}`} · {course.evaluation} · {course.credits}학점</>}
       </p>
+
+      {sections.length > 1 && (
+        <nav className="sections" aria-label="분반 선택">
+          {sections.map((sec) => (
+            <Link
+              key={sec}
+              href={`/courses/${code.toUpperCase()}?section=${sec}`}
+              className={sec === section ? "chip active" : "chip"}
+              title={sectionNames[`${code.toUpperCase()}-${sec}`]}
+            >
+              {sec}분반
+            </Link>
+          ))}
+        </nav>
+      )}
 
       {last && (
         <div className="stats">
@@ -110,7 +136,7 @@ export default async function CoursePage({ params }: { params: Promise<{ code: s
       </div>
       <p className="muted" style={{ fontSize: 13 }}>
         커트라인은 수강이 확정된 학생 중 가장 낮은 마일리지입니다. 같은 마일리지라도 전공 여부, 졸업 신청, 이수 학점 같은 동점 처리 기준에 따라 갈릴 수 있습니다. 최저·평균·최고는 신청자 전체 기준이라 최저값은 커트라인이 아닙니다.
-        {sections.length > 1 && ` 이 과목은 분반이 ${sections.length}개이며 ${section}분반만 표시합니다.`}
+        {sections.length > 1 && ` 이 과목은 분반이 ${sections.length}개입니다. 위에서 분반을 고르세요.`}
       </p>
     </>
   );

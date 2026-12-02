@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { CsvError, parseCoursesCsv, parseMileageCsv } from "./csv";
+import { CsvError, parseCatalogCsv, parseCoursesCsv, parseMileageCsv, parseSectionNames } from "./csv";
 import { compareTerm, competitionRate, courseTrend, cutoffText, isOversubscribed, summarizeCourses, termLabel } from "./mileage";
 import type { MileageRecord } from "./types";
 
@@ -128,5 +128,39 @@ describe("CSV 검증", () => {
     expect(courses.length).toBe(5);
     const codes = new Set(courses.map((c) => c.code));
     expect(records.every((r) => codes.has(r.course))).toBe(true);
+  });
+});
+
+describe("개설 분반 목록 → 과목", () => {
+  const head = "syy,smtDivCd,course,section,lab,grade,type,credits,name,evaluation,delivery\n";
+  it("분반마다 주제가 다르면 괄호 앞 공통 이름, 종별은 최근 학기 기준", () => {
+    const [c] = parseCatalogCsv(
+      head +
+        "2025,20,SLS2002,01,00,2,전선,1,UT세미나(가),P/NP,대면강의\n" +
+        "2026,20,SLS2002,02,00,2,전선,1,UT세미나(나),P/NP,대면강의\n",
+    );
+    expect([c.code, c.name, c.category, c.kind, c.credits]).toEqual(["SLS2002", "UT세미나", "전공선택", "미분류", 1]);
+  });
+  it("분반 이름은 최근 학기 기준", () => {
+    const names = parseSectionNames(
+      head +
+        "2025,20,SLS2002,01,00,2,전선,1,UT세미나(옛주제),P/NP,대면강의\n" +
+        "2026,20,SLS2002,01,00,2,전선,1,UT세미나(새주제),P/NP,대면강의\n",
+    );
+    expect(names["SLS2002-01"]).toBe("UT세미나(새주제)");
+  });
+  it("전기는 전공기초", () => {
+    const [c] = parseCatalogCsv(head + "2026,20,SLS1104,01,00,1,전기,1,수영(1),절대평가,대면강의\n");
+    expect([c.name, c.category]).toEqual(["수영(1)", "전공기초"]);
+  });
+  it("수집한 실제 마일리지 CSV는 검증을 통과하고, 정원 초과 학기는 모두 커트라인이 있음", () => {
+    const text = readFileSync(path.join(__dirname, "../../data/mileage/sls_mileage.csv"), "utf-8");
+    const recs = parseMileageCsv(text);
+    expect(recs.length).toBeGreaterThan(300);
+    expect(recs.filter(isOversubscribed).every((r) => r.cutoffMlg !== null)).toBe(true);
+  });
+  it("저장소의 실제 목록 CSV는 78과목", () => {
+    const text = readFileSync(path.join(__dirname, "../../data/catalog/sls_sections.csv"), "utf-8");
+    expect(parseCatalogCsv(text).length).toBe(78);
   });
 });

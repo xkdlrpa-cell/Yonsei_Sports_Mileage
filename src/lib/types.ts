@@ -9,7 +9,7 @@ export const SEMESTER_LABEL: Record<SemesterCode, string> = {
 };
 
 export type CourseCategory = "전공필수" | "전공선택" | "전공기초" | "기타";
-export type CourseKind = "이론" | "실기" | "혼합";
+export type CourseKind = "이론" | "실기" | "혼합" | "미분류";
 
 export interface Course {
   /** 학정번호 (분반 제외) */

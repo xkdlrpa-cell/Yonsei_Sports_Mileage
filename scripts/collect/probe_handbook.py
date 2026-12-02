@@ -204,6 +204,7 @@ def main(argv: list[str] | None = None) -> int:
     findings: dict[str, Any] = {"base_url": BASE_URL}
     mileage_rows: list[dict[str, Any]] = []
     rank_rows: list[dict[str, Any]] = []
+    stopped = False
 
     def note(msg: str) -> None:
         print(msg)
@@ -315,7 +316,9 @@ def main(argv: list[str] | None = None) -> int:
                 result_entry: dict[str, Any] = {
                     "term": f"{syy} {SEMESTER_NAMES.get(smt, smt)}", "rows": len(res), "fields": sorted({k for r in res for k in r})
                 }
-                if args.with_rank and res:
+                # 커트라인은 정원 초과 학기에만 의미가 있으므로 그때만 순위를 받는다(요청·개인 단위 자료 최소화)
+                over = bool(res) and (_int(res[0].get("cnt")) or 0) > (_int(res[0].get("atnlcPercpCnt")) or 0)
+                if args.with_rank and over:
                     # 학생 단위 행은 메모리에서만 집계하고 버린다(파일·화면 출력 없음)
                     agg = aggregate_rank(client.mileage_rank(course, syy, smt), res[0].get("atnlcPercpCnt"), res[0].get("cnt"))
                     result_entry["rank"] = agg
@@ -336,8 +339,10 @@ def main(argv: list[str] | None = None) -> int:
         findings["courses"] = per_course
 
     except StopCollecting as exc:
+        stopped = True
         note(f"중단: {exc}")
     except Exception as exc:  # 네트워크 오류 등. 재시도하지 않는다.
+        stopped = True
         note(f"오류로 중단: {type(exc).__name__}: {exc}")
 
     findings["requests"] = client.request_count
@@ -359,7 +364,7 @@ def main(argv: list[str] | None = None) -> int:
         encoding="utf-8",
     )
     print(f"\n저장: {out_dir}")
-    return 0
+    return 1 if stopped else 0
 
 
 if __name__ == "__main__":
