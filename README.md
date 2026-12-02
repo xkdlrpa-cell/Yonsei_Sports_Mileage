@@ -1,1 +1,72 @@
-# Yonsei_Sports_Mileage
+# 스응산 마일리지 도우미
+
+연세대학교 스포츠응용산업학과 학생을 위한 마일리지 수강신청 도우미. 전공 과목의 과거 마일리지 결과와 학기별 추이를 보여 준다. 학교 공식 서비스가 아니다.
+
+기획은 [docs/PLAN.md](docs/PLAN.md)에 있다.
+
+## 화면
+
+| 주소 | 내용 |
+|---|---|
+| `/` | 전공 과목 목록. 최근 학기 정원·신청·경쟁률·평균 마일리지, 같은 분반 직전 개설 학기 대비 변화 |
+| `/courses/[학정번호]` | 과목 하나의 학기별 추이 그래프(평균·최저)와 기록 표 |
+| `/about` | 데이터 출처와 주의 사항 |
+
+졸업요건 체크, 학년별 로드맵은 2단계에서 추가한다.
+
+## 핵심 규칙
+
+경쟁률은 신청 인원 ÷ 정원이며 정원이 0이면 표시하지 않는다. 학기는 1학기 → 여름계절 → 2학기 → 겨울계절 순서다. 한 과목에 분반이 여럿이면 최근 학기에서 경쟁률이 가장 높은 분반을 대표로 보여 주고, "직전 개설 대비"는 같은 분반이 직전에 열린 학기의 평균 마일리지와 비교한다. 규칙은 `src/lib/mileage.ts`, 테스트는 `src/lib/mileage.test.ts`에 있다.
+
+## 데이터
+
+환경변수가 없으면 수집한 실제 데이터(`data/catalog/sls_sections.csv` + `data/mileage/sls_mileage.csv`)로 동작한다. 이 두 파일이 없으면 `data/sample/*.csv`의 예시 데이터를 쓰고 화면 위에 예시 데이터라는 안내가 뜬다(예시 과목은 `EX`로 시작).
+
+실제 데이터는 연세포탈 수강편람(로그인 없이 공개)에서 가져온다. 수집 스크립트는 `scripts/collect/`에 있으며 정섭의 맥에서 실행한다.
+
+| 파일 | 역할 |
+|---|---|
+| `scripts/collect/handbook_client.py` | 요청 간격·상한·실패 시 정지(403·429·5xx) 규칙을 지키는 최소 클라이언트 |
+| `scripts/collect/probe_handbook.py` | "마일" 열의 정체와 과거 학기 조회 가능 여부를 확인하는 탐색 스크립트 |
+| `scripts/collect/fetch_catalog.js` | 수강편람 화면을 실제 브라우저(Playwright)로 열어 스응산 개설 과목 목록을 읽음 |
+| `scripts/collect/build_catalog.py` | 읽은 목록을 `data/catalog/sls_sections.csv`(학기·학정번호·분반·학년·종별·학점·과목명·평가방식)로 정리 |
+| `scripts/collect/test_handbook.py` | 네트워크 없이 도는 단위 테스트 |
+
+CSV 열(`mileage.csv`): `course, section, syy, smtDivCd, capacity, applicants, majorQuota, maxBid, minMlg, avgMlg, maxMlg`. 학기 코드는 10(1학기), 11(여름), 20(2학기), 21(겨울)이다. 탐색 스크립트의 `mileage_results.csv`도 같은 열로 저장된다. 잘못된 값(빈 분반, 음수, 범위 밖 연도, 알 수 없는 학기, 같은 과목·분반·학기 중복, 최저>최고)은 읽을 때 행 번호와 함께 거절한다.
+
+학생 개인정보(학번·이름)는 수집하지 않는다. 학생별 순위는 `--with-rank`를 줄 때만 받아 커트라인 집계값(`cutoffs.csv`)만 남기고 원본 행은 저장하지 않는다.
+
+## 세팅
+
+```bash
+npm install
+cp .env.example .env.local   # Supabase를 쓸 때만 값 입력. 비워 두면 CSV로 동작
+```
+
+Supabase를 쓸 때는 `supabase/migrations/0001_init.sql`을 적용한다. 공개 키로는 읽기만 되고(RLS), 모든 변경은 `audit_log`에 자동 기록된다.
+
+## 실행 명령
+
+```bash
+npm run dev        # http://localhost:3000
+npm test           # 규칙·CSV 검증 테스트(Vitest)
+npm run test:py    # 수집 스크립트 단위 테스트
+npm run build
+npm run lint
+
+# 맥에서 수강편람 탐색(requests 필요, 예: conda activate nba_env)
+python scripts/collect/probe_handbook.py
+python scripts/collect/probe_handbook.py --codes 학정번호-01-00 학정번호-01-00
+python scripts/collect/probe_handbook.py --codes SLS2002-01-00 --sysinst H1 --with-rank   # 커트라인 집계
+```
+
+탐색 결과는 `data/probe/<시각>/`에 저장되고 커밋되지 않는다.
+
+```bash
+# 개설 과목 목록(학기마다 한 번). 원본 rows 파일은 교수명·강의실이 있어 커밋하지 않는다
+node scripts/collect/fetch_catalog.js 2026 2학기 data/catalog/raw
+python scripts/collect/build_catalog.py data/catalog/raw data/catalog/sls_sections.csv
+
+# 목록의 모든 분반 결과·커트라인 수집(6분반씩, 2초 간격, 차단 시 중단, 끝난 분반은 건너뜀)
+python scripts/collect/collect_cutoffs.py
+```

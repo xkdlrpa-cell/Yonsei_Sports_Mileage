@@ -1,0 +1,89 @@
+:root {
+  --bg: #f7f8fa;
+  --surface: #ffffff;
+  --text: #16202c;
+  --muted: #5b6775;
+  --line: #e3e7ec;
+  --brand: #0b3b8c;
+  --brand-soft: #e8eefa;
+  --warn-bg: #fff6e0;
+  --warn-text: #6b4a00;
+  --up: #b42318;
+  --down: #067647;
+  --radius: 10px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f141a;
+    --surface: #171e26;
+    --text: #e8edf2;
+    --muted: #9aa6b2;
+    --line: #2a3440;
+    --brand: #8fb3ff;
+    --brand-soft: #1b2738;
+    --warn-bg: #3a2f12;
+    --warn-text: #f3d98b;
+    --up: #ff8a80;
+    --down: #6fd3a0;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  line-height: 1.55;
+  -webkit-text-size-adjust: 100%;
+}
+a { color: var(--brand); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.wrap { max-width: 960px; margin: 0 auto; padding: 0 16px; }
+.site-header { background: var(--surface); border-bottom: 1px solid var(--line); }
+.site-header .wrap { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; flex-wrap: wrap; }
+.brand { font-weight: 700; color: var(--text); }
+.nav { display: flex; gap: 16px; font-size: 15px; }
+.banner { background: var(--warn-bg); color: var(--warn-text); font-size: 14px; padding: 10px 0; }
+main.wrap { padding-top: 24px; padding-bottom: 48px; }
+h1 { font-size: 24px; margin: 0 0 4px; letter-spacing: -0.01em; }
+h2 { font-size: 18px; margin: 28px 0 10px; }
+.lead { color: var(--muted); margin: 0 0 20px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { font-size: 13px; color: var(--muted); font-weight: 600; }
+tr:last-child td { border-bottom: none; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.sections { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.chip { font-size: 13px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); background: var(--surface); }
+.chip.active { border-color: var(--brand); color: var(--brand); background: var(--brand-soft); font-weight: 600; }
+td.name-cell { white-space: normal; min-width: 180px; }
+.tag { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--brand-soft); color: var(--brand); margin-right: 4px; }
+.up { color: var(--up); }
+.down { color: var(--down); }
+.muted { color: var(--muted); }
+.course-list { display: none; }
+.course-list li { list-style: none; }
+.course-item { display: block; padding: 14px 16px; border-bottom: 1px solid var(--line); color: var(--text); }
+.course-item:last-child { border-bottom: none; }
+.course-item .name { font-weight: 600; }
+.course-item .meta { display: flex; gap: 16px; margin-top: 6px; font-size: 14px; color: var(--muted); flex-wrap: wrap; }
+.course-item .meta b { color: var(--text); font-weight: 600; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 16px 0; }
+.stat { padding: 14px 16px; }
+.stat .label { font-size: 13px; color: var(--muted); }
+.stat .value { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.chart { padding: 16px; }
+.chart svg { width: 100%; height: auto; max-height: 280px; display: block; }
+.legend { display: flex; gap: 16px; font-size: 13px; color: var(--muted); margin-top: 8px; flex-wrap: wrap; }
+.legend i { display: inline-block; width: 12px; height: 3px; vertical-align: middle; margin-right: 6px; }
+.prose p, .prose li { max-width: 68ch; }
+.site-footer { border-top: 1px solid var(--line); padding: 20px 0; font-size: 13px; color: var(--muted); }
+@media (max-width: 640px) {
+  .desktop-only { display: none; }
+  .course-list { display: block; margin: 0; padding: 0; }
+  .stats { grid-template-columns: repeat(2, 1fr); }
+  h1 { font-size: 21px; }
+  th, td { padding: 9px 8px; font-size: 14px; }
+}
