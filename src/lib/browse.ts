@@ -3,6 +3,8 @@ import type { Course, MileageRecord, Offering, SemesterCode, TermKey } from "./t
 
 /** 과목 하나의 학기 하나. 첫 화면은 이 행들 중 필터에 맞는 학기를 과목마다 하나씩 고른다 */
 export interface TermRow {
+  /** 목록 한 줄의 키. 보통 학정번호이고, 분반마다 주제가 다른 과목은 "학정번호-분반" */
+  key: string;
   code: string;
   name: string;
   category: string;
@@ -60,60 +62,77 @@ export function buildTermRows(courses: Course[], records: MileageRecord[], catal
     const [code, tk] = k.split("@");
     const [y, smt] = tk.split("-");
     const t: TermKey = { syy: Number(y), smtDivCd: smt as SemesterCode };
-    const list = recs.get(k) ?? [];
-    const offered = offs.get(k) ?? [];
+    const allRecs = recs.get(k) ?? [];
+    const allOffs = offs.get(k) ?? [];
     const c = courseOf.get(code);
-    const rep = list.length
-      ? list.reduce((best, r) => ((competitionRate(r) ?? -1) > (competitionRate(best) ?? -1) ? r : best))
-      : null;
-    let avgChange: number | null = null;
-    let topicChanged = false;
-    if (rep) {
-      const prev = (byCourse.get(code) ?? [])
-        .filter((r) => r.section === rep.section && compareTerm(r, rep) < 0)
-        .sort(compareTerm)
-        .pop();
-      topicChanged = !!prev && !sameTopic(prev.topic, rep.topic);
-      if (prev && !topicChanged && prev.avgMlg !== null && rep.avgMlg !== null) {
-        avgChange = Math.round((rep.avgMlg - prev.avgMlg) * 10) / 10;
+    const courseName = c?.name ?? allOffs[0]?.name ?? code;
+    // 분반마다 주제가 다른 과목(UT세미나 등)은 분반 하나를 한 줄로 따로 보여 준다. 사실상 다른 수업이기 때문이다
+    const split = new Set(allOffs.map((o) => o.name.replace(/\s+/g, ""))).size > 1;
+    const groups: { section: string | null; list: MileageRecord[]; offered: Offering[] }[] = split
+      ? [...new Set([...allOffs.map((o) => o.section), ...allRecs.map((r) => r.section)])].sort().map((sec) => ({
+          section: sec,
+          list: allRecs.filter((r) => r.section === sec),
+          offered: allOffs.filter((o) => o.section === sec),
+        }))
+      : [{ section: null, list: allRecs, offered: allOffs }];
+    for (const { section: splitSec, list, offered } of groups) {
+      // 대표 분반은 일반 학생이 들을 수 있는 분반에서 먼저 고른다(운동부 전용 분반의 수치가 과목 대표로 보이지 않게)
+      const athleteSec = new Set(offered.filter((o) => o.restrictions.some((x) => x.kind === "athlete")).map((o) => o.section));
+      const open = list.filter((r) => !athleteSec.has(r.section));
+      const pool = open.length ? open : list;
+      const rep = pool.length
+        ? pool.reduce((best, r) => ((competitionRate(r) ?? -1) > (competitionRate(best) ?? -1) ? r : best))
+        : null;
+      let avgChange: number | null = null;
+      let topicChanged = false;
+      if (rep) {
+        const prev = (byCourse.get(code) ?? [])
+          .filter((r) => r.section === rep.section && compareTerm(r, rep) < 0)
+          .sort(compareTerm)
+          .pop();
+        topicChanged = !!prev && !sameTopic(prev.topic, rep.topic);
+        if (prev && !topicChanged && prev.avgMlg !== null && rep.avgMlg !== null) {
+          avgChange = Math.round((rep.avgMlg - prev.avgMlg) * 10) / 10;
+        }
       }
+      const live = offered.filter((o) => !o.cancelled);
+      let note: TermRow["note"] = null;
+      if (!rep) {
+        note = !live.length && offered.length ? "폐강" : latestResult && compareTerm(t, latestResult) > 0 ? "결과 발표 전" : "결과 없음";
+      }
+      const athleteN = live.filter((o) => o.restrictions.some((x) => x.kind === "athlete")).length;
+      const limits = [
+        ...new Set(live.flatMap((o) => o.restrictions.filter((x) => x.kind !== "athlete").map((x) => x.label))),
+      ];
+      const name = splitSec ? (offered[0]?.name ?? rep?.topic ?? courseName) : courseName;
+      out.push({
+        key: splitSec ? `${code}-${splitSec}` : code,
+        code,
+        name,
+        category: c?.category ?? "기타",
+        grade: offered.find((o) => o.grade !== null)?.grade ?? null,
+        syy: t.syy,
+        smtDivCd: t.smtDivCd,
+        term: termLabel(t),
+        section: splitSec ?? rep?.section ?? offered[0]?.section ?? null,
+        sections: splitSec ? 1 : offered.length || list.length,
+        capacity: rep?.capacity ?? null,
+        applicants: rep?.applicants ?? null,
+        rate: rep ? competitionRate(rep) : null,
+        status: rep ? recordStatus(rep) : null,
+        avg: rep?.avgMlg ?? null,
+        avgChange,
+        topicChanged,
+        note,
+        athlete: athleteN === 0 ? null : athleteN === live.length ? "all" : "some",
+        limits,
+        topics: splitSec
+          ? []
+          : offered.filter((o) => !sameTopic(o.name, name)).map((o) => ({ section: o.section, name: o.name })),
+      });
     }
-    const live = offered.filter((o) => !o.cancelled);
-    let note: TermRow["note"] = null;
-    if (!rep) {
-      note = !live.length && offered.length ? "폐강" : latestResult && compareTerm(t, latestResult) > 0 ? "결과 발표 전" : "결과 없음";
-    }
-    const athleteN = live.filter((o) => o.restrictions.some((x) => x.kind === "athlete")).length;
-    const limits = [
-      ...new Set(live.flatMap((o) => o.restrictions.filter((x) => x.kind !== "athlete").map((x) => x.label))),
-    ];
-    const name = c?.name ?? offered[0]?.name ?? code;
-    out.push({
-      code,
-      name,
-      category: c?.category ?? "기타",
-      grade: offered.find((o) => o.grade !== null)?.grade ?? null,
-      syy: t.syy,
-      smtDivCd: t.smtDivCd,
-      term: termLabel(t),
-      section: rep?.section ?? offered[0]?.section ?? null,
-      sections: offered.length || list.length,
-      capacity: rep?.capacity ?? null,
-      applicants: rep?.applicants ?? null,
-      rate: rep ? competitionRate(rep) : null,
-      status: rep ? recordStatus(rep) : null,
-      avg: rep?.avgMlg ?? null,
-      avgChange,
-      topicChanged,
-      note,
-      athlete: athleteN === 0 ? null : athleteN === live.length ? "all" : "some",
-      limits,
-      topics: offered
-        .filter((o) => !sameTopic(o.name, name))
-        .map((o) => ({ section: o.section, name: o.name })),
-    });
   }
-  return out.sort((a, b) => a.code.localeCompare(b.code) || compareTerm(a, b));
+  return out.sort((a, b) => a.key.localeCompare(b.key) || compareTerm(a, b));
 }
 
 export interface TermFilter {
@@ -124,7 +143,7 @@ export interface TermFilter {
 }
 
 /**
- * 과목마다 필터에 맞는 학기 중 가장 최근 것을 고른다.
+ * 목록 한 줄(과목, 또는 주제가 다른 분반)마다 필터에 맞는 학기 중 가장 최근 것을 고른다.
  * 연도를 고르지 않았으면 결과가 있는 가장 최근 학기를 먼저 고르고, 결과가 한 번도 없으면 가장 최근 개설 학기를 쓴다.
  * (다음 학기 개설 목록만 들어온 때에도 지난 결과를 먼저 보여 주기 위해서다)
  */
@@ -136,16 +155,16 @@ export function pickRows(rows: TermRow[], f: TermFilter): TermRow[] {
     if (r.syy === 0 && (f.year !== null || f.smtDivCd !== null)) continue;
     if (f.year !== null && r.syy !== f.year) continue;
     if (f.smtDivCd !== null && r.smtDivCd !== f.smtDivCd) continue;
-    const cur = best.get(r.code);
+    const cur = best.get(r.key);
     if (!cur) {
-      best.set(r.code, r);
+      best.set(r.key, r);
       continue;
     }
     if (preferResult && !!cur.status !== !!r.status) {
-      if (r.status) best.set(r.code, r);
+      if (r.status) best.set(r.key, r);
       continue;
     }
-    if (compareTerm(r, cur) > 0) best.set(r.code, r);
+    if (compareTerm(r, cur) > 0) best.set(r.key, r);
   }
   return [...best.values()];
 }

@@ -287,6 +287,33 @@ class RankStatsScriptTest(unittest.TestCase):
         self.assertNotIn("9", [str(v) for k, v in out.items() if k not in ("rankRows", "admittedCount")])
 
 
+class RestrictionTest(unittest.TestCase):
+    def test_from_remark_only(self):
+        import build_catalog
+        base = {"course": "SLS1", "section": "01", "syy": "2026", "smtDivCd": "20"}
+        rows = [
+            {**base, "remark": "운동부 학생 대상"},
+            {**base, "section": "02", "remark": "체육교육학과, 스포츠응용산업학과 대상(타과 학부생 수강불가)"},
+            {**base, "section": "03", "remark": "사회혁신"},
+            {**base, "section": "04", "remark": ""},
+        ]
+        got = build_catalog.restriction_rows(rows)
+        self.assertEqual([(r["section"], r["kind"]) for r in got], [("01", "athlete"), ("02", "major-only")])
+        self.assertTrue(got[0]["source"].startswith("수강편람 기타유의사항 2026-2"))
+
+    def test_list_json_overrides_grid(self):
+        import build_catalog, json as _json
+        with tempfile.TemporaryDirectory() as d:
+            raw = Path(d)
+            (raw / "list-2026-2학기.json").write_text(_json.dumps({"ds": [
+                {"subjtnbCorsePrcts": "SLS1-01-00", "atntnMattrDesc": "운동부 학생 대상", "rmvlcYn": "0"},
+                {"subjtnbCorsePrcts": "SLS1-02-00", "atntnMattrDesc": None, "rmvlcYn": "1"},
+            ]}), encoding="utf-8")
+            got = build_catalog.list_fields(raw, "2026", "2학기")
+        self.assertEqual(got["SLS1-01-00"], {"remark": "운동부 학생 대상", "cancelled": ""})
+        self.assertEqual(got["SLS1-02-00"], {"remark": "", "cancelled": "Y"})
+
+
 class OnlyTermTest(unittest.TestCase):
     def test_codes_and_done_only_with_results(self):
         import collect_cutoffs

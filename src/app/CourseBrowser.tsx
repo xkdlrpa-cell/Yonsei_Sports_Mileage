@@ -197,8 +197,8 @@ export default function CourseBrowser({
       </form>
       <p className="muted count" aria-live="polite">
         {year === null && smt === null ? "과목마다 가장 최근 학기" : `${year ? `${year}년 ` : ""}${smt ? (smt === "10" ? "1학기" : "2학기") : ""}`.trim() + " 기준"} ·{" "}
-        {shown.length}과목
-        {hiddenAthlete > 0 && ` · 운동부 전용 ${hiddenAthlete}과목 숨김`}
+        {shown.length}개
+        {hiddenAthlete > 0 && ` · 운동부 전용 ${hiddenAthlete}개 숨김`}
       </p>
 
       <div className="card table-wrap desktop-only">
@@ -218,7 +218,7 @@ export default function CourseBrowser({
           </thead>
           <tbody>
             {shown.map(({ r, topic }) => (
-              <tr key={r.code}>
+              <tr key={r.key}>
                 <td className="name-cell">
                   <Link href={href(r, topic)}>{r.name}</Link>
                   {topic && <div className="small">{topic.section}분반 · {topic.name}</div>}
@@ -253,7 +253,7 @@ export default function CourseBrowser({
 
       <ul className="card course-list">
         {shown.map(({ r, topic }) => (
-          <li key={r.code}>
+          <li key={r.key}>
             <Link href={href(r, topic)} className="course-item">
               <div className="name">{r.name}</div>
               {topic && <div className="small">{topic.section}분반 · {topic.name}</div>}

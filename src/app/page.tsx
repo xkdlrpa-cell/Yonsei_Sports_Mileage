@@ -9,13 +9,22 @@ export default async function Home() {
   const { courses, records, collectedOn, offered, catalog } = await loadDataset();
   const offeredNow = new Set(offered?.codes ?? []);
   const offeredLabel = offered ? termLabel(offered) : null;
-  const rows: CourseRow[] = buildTermRows(courses, records, catalog).map((r) => ({ ...r, offeredNow: offeredNow.has(r.code) }));
+  // 분반별로 나눈 줄(UT세미나 등)은 그 분반이 최근 학기에 열렸는지로 판단한다
+  const offeredSections = new Set(
+    (catalog ?? [])
+      .filter((o) => offered && o.syy === offered.syy && o.smtDivCd === offered.smtDivCd && !o.cancelled)
+      .map((o) => `${o.course}-${o.section}`),
+  );
+  const rows: CourseRow[] = buildTermRows(courses, records, catalog).map((r) => ({
+    ...r,
+    offeredNow: r.key === r.code ? offeredNow.has(r.code) : offeredSections.has(r.key),
+  }));
   // 개설 목록도 기록도 없는 과목(예시 데이터의 과목 목록 등)은 빈 행으로 넣는다
   const seen = new Set(rows.map((r) => r.code));
   for (const c of courses) {
     if (seen.has(c.code)) continue;
     rows.push({
-      code: c.code, name: c.name, category: c.category, grade: null, syy: 0, smtDivCd: "10", term: "–", section: null, sections: 0,
+      key: c.code, code: c.code, name: c.name, category: c.category, grade: null, syy: 0, smtDivCd: "10", term: "–", section: null, sections: 0,
       capacity: null, applicants: null, rate: null, status: null, avg: null, avgChange: null, topicChanged: false,
       note: null, athlete: null, limits: [], topics: [], offeredNow: offeredNow.has(c.code),
     });

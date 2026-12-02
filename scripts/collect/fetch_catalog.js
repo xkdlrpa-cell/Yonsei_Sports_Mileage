@@ -21,6 +21,17 @@ const URL = "https://underwood1.yonsei.ac.kr/com/lgin/SsoCtr/initExtPageWork.do?
   const p = await (await b.newContext({ viewport: { width: 1600, height: 1000 }, locale: "ko-KR" })).newPage();
   // 학교 서버가 거절(403·429·5xx)하면 즉시 멈춘다. 재시도하지 않는다
   let blocked = null;
+  // 목록 조회 응답(JSON)을 함께 보관한다. 그리드는 가로로 가려진 칸(기타유의사항 등)을 비워 그리므로, 그 값은 응답에서 읽는다
+  const listResponses = [];
+  p.on("response", async (r) => {
+    if (/findAtnlcHandbList/.test(r.url()) && r.status() === 200) {
+      try {
+        listResponses.push(await r.json());
+      } catch {
+        /* JSON이 아니면 무시 */
+      }
+    }
+  });
   p.on("response", (r) => {
     if (!r.url().includes("yonsei.ac.kr")) return;
     // 403·429는 어디서든 차단으로 본다. 5xx는 조회 요청일 때만(페이지의 기기 확인 요청 findClientDevice.do는 평소에도 500을 줌)
@@ -128,6 +139,7 @@ const URL = "https://underwood1.yonsei.ac.kr/com/lgin/SsoCtr/initExtPageWork.do?
   }
   fs.renameSync(tmp, file);
   fs.writeFileSync(path.join(outDir, `header-${syy}-${smt}.txt`), header.join("\t") + "\n");
+  if (listResponses.length) fs.writeFileSync(path.join(outDir, `list-${syy}-${smt}.json`), JSON.stringify(listResponses[listResponses.length - 1]));
   console.log(`총건수 ${total}, 읽은 행 ${rows.length} → ${file}`);
 })().catch((e) => {
   console.error(e.message);

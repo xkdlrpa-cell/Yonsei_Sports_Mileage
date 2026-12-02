@@ -67,6 +67,8 @@ describe("학기별 행과 필터", () => {
     expect(at("SLS2000", 2026, "20").note).toBe("결과 발표 전");
     expect(at("SLS1000", 2025, "10").avgChange).toBe(2);
     expect(at("SLS2000", 2026, "20").athlete).toBe("some");
+    // 운동부 전용 분반(02)은 대표 분반으로 고르지 않는다
+    expect(at("SLS2000", 2026, "20").section).toBe("01");
     expect(at("SLS2000", 2026, "20").grade).toBe(3);
   });
 
@@ -80,5 +82,21 @@ describe("학기별 행과 필터", () => {
     const y26 = pickRows(rows, { year: 2026, smtDivCd: "20" });
     expect(y26.map((r) => [r.code, r.note])).toEqual([["SLS2000", "결과 발표 전"]]);
     expect(pickRows(rows, { year: null, smtDivCd: "20" }).map((r) => `${r.code} ${r.syy}`)).toEqual(["SLS2000 2025"]);
+  });
+
+  it("분반마다 주제가 다른 과목은 분반별 한 줄로 나눈다", () => {
+    const ut = buildTermRows(
+      [course("SLS2002", "UT세미나")],
+      [rec({ course: "SLS2002", section: "01", syy: 2026, smtDivCd: "20", topic: "UT세미나(야구분석)" })],
+      parseOfferings(
+        CAT_HEAD +
+          "2026,20,SLS2002,01,00,2,전선,1,UT세미나(야구분석),P/NP,대면강의,,\n2026,20,SLS2002,02,00,2,전선,1,UT세미나(스포츠와ICT),P/NP,대면강의,,\n",
+      ),
+    );
+    expect(ut.map((r) => [r.key, r.name, r.section])).toEqual([
+      ["SLS2002-01", "UT세미나(야구분석)", "01"],
+      ["SLS2002-02", "UT세미나(스포츠와ICT)", "02"],
+    ]);
+    expect(pickRows(ut, { year: null, smtDivCd: null }).length).toBe(2);
   });
 });
