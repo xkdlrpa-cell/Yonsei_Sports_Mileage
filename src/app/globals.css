@@ -98,6 +98,8 @@ td.term-cell { white-space: normal; }
 .legend i.dash { background: repeating-linear-gradient(90deg, var(--up) 0 4px, transparent 4px 7px); }
 td.name-cell { white-space: normal; min-width: 180px; }
 .tag { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--brand-soft); color: var(--brand); margin-right: 4px; }
+.tag.limit { background: var(--warn-bg); color: var(--warn-text); font-weight: 600; }
+.limits { margin-top: 4px; }
 .tag.now { background: transparent; border: 1px solid var(--line); color: var(--muted); }
 .th-sub { display: block; font-weight: 400; font-size: 11px; }
 .tie-text { flex-basis: 100%; font-size: 13px; }

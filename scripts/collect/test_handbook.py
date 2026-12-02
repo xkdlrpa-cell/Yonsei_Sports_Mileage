@@ -287,5 +287,51 @@ class RankStatsScriptTest(unittest.TestCase):
         self.assertNotIn("9", [str(v) for k, v in out.items() if k not in ("rankRows", "admittedCount")])
 
 
+class UpdateTermTest(unittest.TestCase):
+    def test_default_term_by_month(self):
+        import update_term
+        from datetime import date
+        self.assertEqual(update_term.default_term(date(2027, 1, 26)), "2027-1")
+        self.assertEqual(update_term.default_term(date(2027, 9, 20)), "2027-2")
+
+    def test_steps(self):
+        import update_term
+        only = update_term.steps("2027-1", catalog_only=True)
+        self.assertEqual(len(only), 2)
+        self.assertEqual(only[0][-3:], ["2027", "1학기", "data/catalog/raw"])
+        full = update_term.steps("2027-2", catalog_only=False)
+        self.assertIn("--only-term", full[2]); self.assertEqual(full[2][-1], "2027-20")
+        self.assertEqual(full[3][-3:], ["since", "--since", "2027-20"])
+
+
+class BuildCatalogMergeTest(unittest.TestCase):
+    def test_cancelled_and_remark(self):
+        import build_catalog
+        base = ["1", "2026-1학기", "신촌", "교육과학대학 스포츠응용산업전공", "2", "전선", "학기", "SLS2124-01-00", "", "", "", "", "1", "레크리에이션실습"]
+        tail = ["(화2,3)", "(스포츠(다목적실3))", "", "대면강의", "절대평가", "N"]
+        r = build_catalog.parse_row(base + ["폐강", ""] + tail)
+        self.assertEqual((r["cancelled"], r["remark"]), ("Y", ""))
+        r2 = build_catalog.parse_row(base + ["", "교수"] + tail[:-1] + ["N", "타과 학부생 수강불가"])
+        self.assertEqual((r2["cancelled"], r2["remark"]), ("", "타과 학부생 수강불가"))
+
+    def test_keeps_other_terms(self):
+        import csv as _csv
+        import build_catalog
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "cat.csv"
+            with out.open("w", newline="", encoding="utf-8") as f:
+                w = _csv.DictWriter(f, fieldnames=build_catalog.FIELDS); w.writeheader()
+                base = dict.fromkeys(build_catalog.FIELDS, "")
+                w.writerow({**base, "syy": "2026", "smtDivCd": "10", "course": "SLS1101", "section": "01", "lab": "00"})
+                w.writerow({**base, "syy": "2026", "smtDivCd": "20", "course": "SLS9999", "section": "01", "lab": "00"})
+            raw = Path(d) / "raw"; raw.mkdir()
+            row = ["", "2026-2학기", "", "", "2", "전선", "SLS1102-01-00", "1", "배구", "절대평가", "대면강의"]
+            (raw / "rows-2026-2.txt").write_text("\t".join(row) + "\n", encoding="utf-8")
+            build_catalog.main(str(raw), str(out))
+            got = [(r["syy"], r["smtDivCd"], r["course"]) for r in _csv.DictReader(out.open(encoding="utf-8"))]
+        # 2026-1 은 남고, 2026-2 는 새로 받은 것으로 바뀐다
+        self.assertEqual(got, [("2026", "10", "SLS1101"), ("2026", "20", "SLS1102")])
+
+
 if __name__ == "__main__":
     unittest.main()

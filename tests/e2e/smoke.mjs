@@ -94,7 +94,7 @@ for (const [label, viewport] of [["모바일", { width: 375, height: 800 }], ["P
     await page.goto(BASE + "/", { waitUntil: "networkidle" });
     await page.getByRole("searchbox").focus();
     await page.keyboard.type("수영");
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 15; i++) {
       await page.keyboard.press("Tab");
       if (await page.evaluate(() => document.activeElement?.closest(".course-list, table") !== null)) break;
     }

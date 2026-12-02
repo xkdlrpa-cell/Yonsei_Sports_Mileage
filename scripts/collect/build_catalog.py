@@ -14,7 +14,7 @@ from pathlib import Path
 CODE = re.compile(r"SLS\d{4}-\d{2}-\d{2}")
 TERM = re.compile(r"(\d{4})-(1학기|2학기|여름학기|겨울학기)")
 SEMESTER = {"1학기": "10", "여름학기": "11", "2학기": "20", "겨울학기": "21"}
-FIELDS = ["syy", "smtDivCd", "course", "section", "lab", "grade", "type", "credits", "name", "evaluation", "delivery"]
+FIELDS = ["syy", "smtDivCd", "course", "section", "lab", "grade", "type", "credits", "name", "evaluation", "delivery", "cancelled", "remark"]
 
 
 def parse_row(cells: list[str]) -> dict[str, str]:
@@ -38,6 +38,10 @@ def parse_row(cells: list[str]) -> dict[str, str]:
         "name": name,
         "evaluation": next((x for x in cells if "평가" in x or x == "P/NP"), ""),
         "delivery": next((x for x in cells if x in ("대면강의", "원격강의", "혼합강의") or x.endswith("원격수업")), ""),
+        # '폐강 여부' 열(2026-12-02 열 이름 확인). 폐강 분반은 마일리지 결과가 없다
+        "cancelled": "Y" if "폐강" in cells[code_i + 1 :] else "",
+        # 마지막 열 '기타유의사항'(예: 타과 학부생 수강불가). 앞 열 '국외 교환학생 수강가능'은 Y/N이다
+        "remark": cells[-1] if len(cells) >= 22 and cells[-1] not in ("Y", "N") else "",
     }
 
 
@@ -45,6 +49,11 @@ def main(raw_dir: str, out: str) -> None:
     rows = []
     for f in sorted(Path(raw_dir).glob("rows-*.txt")):
         rows += [parse_row(line.rstrip("\n").split("\t")) for line in f.read_text(encoding="utf-8").splitlines() if line.strip()]
+    # 원본 rows 파일은 커밋하지 않으므로, 이번에 받은 학기만 바꾸고 기존 CSV의 다른 학기는 그대로 둔다
+    fetched = {(r["syy"], r["smtDivCd"]) for r in rows}
+    if Path(out).exists():
+        with open(out, encoding="utf-8") as fh:
+            rows += [{k: r.get(k) or "" for k in FIELDS} for r in csv.DictReader(fh) if (r["syy"], r["smtDivCd"]) not in fetched]
     rows.sort(key=lambda r: (r["syy"], r["smtDivCd"], r["course"], r["section"], r["lab"]))
     with open(out, "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=FIELDS)

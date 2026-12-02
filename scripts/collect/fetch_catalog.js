@@ -109,6 +109,10 @@ const URL = "https://underwood1.yonsei.ac.kr/com/lgin/SsoCtr/initExtPageWork.do?
     await p.mouse.wheel(0, 300);
     await p.waitForTimeout(500);
   }
+  // 열 이름(개인 정보 없음). 가로로 가려진 열이 있는지 확인하려고 함께 저장한다
+  const header = await p.evaluate(() =>
+    [...document.querySelectorAll('[role="columnheader"]')].map((c) => c.innerText.replace(/\s+/g, " ").trim()),
+  );
   await b.close();
   const rows = [...seen.entries()].sort((a, b) => a[0] - b[0]).map(([, r]) => r.join("\t"));
   fs.mkdirSync(outDir, { recursive: true });
@@ -123,6 +127,7 @@ const URL = "https://underwood1.yonsei.ac.kr/com/lgin/SsoCtr/initExtPageWork.do?
     process.exit(1);
   }
   fs.renameSync(tmp, file);
+  fs.writeFileSync(path.join(outDir, `header-${syy}-${smt}.txt`), header.join("\t") + "\n");
   console.log(`총건수 ${total}, 읽은 행 ${rows.length} → ${file}`);
 })().catch((e) => {
   console.error(e.message);

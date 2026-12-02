@@ -78,23 +78,26 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--batch", type=int, default=6)
     ap.add_argument("--pause", type=float, default=5.0)
     ap.add_argument("--max-total", type=int, default=1000, help="이번 실행 전체의 요청 상한(묶음마다의 상한과 별개)")
+    ap.add_argument("--only-term", default="", help="이 학기 결과만 받는다(예: 2027-10). 완료 기록 키도 이 학기 기준이 된다")
     args = ap.parse_args(argv)
 
     done_file = Path(args.out).parent / "done.txt"
     done = set(done_file.read_text(encoding="utf-8").split()) if done_file.exists() else set()
-    term = latest_term(Path(args.catalog))
+    # 학기 하나만 받을 때는 완료 키를 '결과 학기'로 둔다. 개설 목록이 같아도 결과 수집 회차가 다르면 다시 받게
+    term = f"{args.only_term}-results" if args.only_term else latest_term(Path(args.catalog))
     todo = [c for c in section_codes(Path(args.catalog)) if done_key(c, term) not in done]
     print(f"분반 {len(todo)}개 남음")
     used = 0
     for i in range(0, len(todo), args.batch):
         batch = todo[i : i + args.batch]
-        budget = 10 + len(batch) * 17
+        budget = 10 + len(batch) * (4 if args.only_term else 17)  # 학기 하나면 분반당 학기 목록·결과·순위 3회
         if used + budget > args.max_total:
             print(f"전체 요청 상한 {args.max_total}회에 닿아 멈춤(지금까지 최대 {used}회). 다시 실행하면 이어서 함")
             return 1
         before = set(Path(args.probe_out).glob("*")) if Path(args.probe_out).exists() else set()
         code = probe_handbook.main(
             ["--codes", *batch, "--sysinst", "H1", "--with-rank", "--max-requests", str(budget), "--out", args.probe_out]
+            + (["--only-term", args.only_term] if args.only_term else [])
         )
         new_dirs = sorted(set(Path(args.probe_out).glob("*")) - before)
         used += budget  # 실제 요청 수는 이보다 적거나 같다(묶음 상한을 보수적으로 더함)
