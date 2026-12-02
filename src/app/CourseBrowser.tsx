@@ -83,9 +83,8 @@ export default function CourseBrowser({
   const categories = useMemo(() => ["전체", ...[...new Set(rows.map((r) => r.category))].sort()], [rows]);
   const grades = useMemo(() => [...new Set(rows.map((r) => r.grade).filter((g): g is number => g !== null))].sort(), [rows]);
   const picked = useMemo(() => pickRows(rows, { year, smtDivCd: smt }) as CourseRow[], [rows, year, smt]);
-  const hiddenAthlete = withAthlete ? 0 : picked.filter((r) => r.athlete === "all").length;
 
-  const shown = useMemo(() => {
+  const [shown, hiddenAthlete] = useMemo(() => {
     const norm = (t: string) => t.toLowerCase().replace(/\s+/g, "");
     const needle = norm(q.trim());
     const list = picked
@@ -101,17 +100,19 @@ export default function CourseBrowser({
           (category === "전체" || r.category === category) &&
           (!overOnly || r.status?.kind === "cutoff" || r.status?.kind === "provisional" || r.status?.kind === "unknown") &&
           (!nowOnly || r.offeredNow) &&
-          (grade === null || r.grade === grade) &&
-          (withAthlete || r.athlete !== "all"),
+          (grade === null || r.grade === grade),
       );
+    // 다른 조건에 맞는 과목 중 운동부 전용이라 숨긴 수를 함께 센다
+    const visible = withAthlete ? list : list.filter(({ r }) => r.athlete !== "all");
     const byName = (a: CourseRow, b: CourseRow) => a.name.localeCompare(b.name, "ko");
-    return list.sort(({ r: a }, { r: b }) => {
+    const sorted = visible.sort(({ r: a }, { r: b }) => {
       // 기록 없는 과목은 항상 뒤로
       if (!!a.status !== !!b.status) return a.status ? -1 : 1;
       if (sort === "name") return byName(a, b);
       if (sort === "cutoff") return cutoffValue(b) - cutoffValue(a) || (b.rate ?? -1) - (a.rate ?? -1) || byName(a, b);
       return (b.rate ?? -1) - (a.rate ?? -1) || byName(a, b);
     });
+    return [sorted, list.length - visible.length] as const;
   }, [picked, q, category, overOnly, nowOnly, grade, withAthlete, sort]);
 
   const href = (r: CourseRow, topic?: { section: string }) => {

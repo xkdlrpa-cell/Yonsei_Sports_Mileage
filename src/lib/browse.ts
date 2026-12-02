@@ -132,6 +132,8 @@ export function pickRows(rows: TermRow[], f: TermFilter): TermRow[] {
   const preferResult = f.year === null;
   const best = new Map<string, TermRow>();
   for (const r of rows) {
+    // 기록도 개설 목록도 없는 자리 채움 행(syy 0)은 학기를 고르면 뺀다
+    if (r.syy === 0 && (f.year !== null || f.smtDivCd !== null)) continue;
     if (f.year !== null && r.syy !== f.year) continue;
     if (f.smtDivCd !== null && r.smtDivCd !== f.smtDivCd) continue;
     const cur = best.get(r.code);

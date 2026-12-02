@@ -170,10 +170,14 @@ export default async function CoursePage({
     return o ? (o.cancelled ? "폐강" : "결과 없음") : "미개설";
   };
   // 이 분반의 가장 최근 개설 정보(제한·유의사항)
+  // 기록이 없는 과목이면 분반을 가리지 않고 가장 최근 개설 정보를 쓴다
   const latestOffering = catalog
-    ?.filter((o) => o.course === code && o.section === section)
+    ?.filter((o) => o.course === code && (!section || o.section === section))
     .sort((a, b) => compareTerm(a, b))
     .pop();
+  const otherAthlete = catalog?.some(
+    (o) => o.course === code && o.section !== latestOffering?.section && o.restrictions.some((x) => x.kind === "athlete"),
+  );
   const hasSplit = rows.some((r) => r.rank && (r.rank.majorCutoffMlg !== null || r.rank.otherCutoffMlg !== null));
 
   return (
@@ -201,6 +205,8 @@ export default async function CoursePage({
           )}
         </div>
       )}
+
+      {otherAthlete && <p className="note warn-note">이 과목에는 운동부 전용 분반이 따로 있습니다. 분반을 바꿔 보면 표시됩니다.</p>}
 
       {sections.length > 1 && section && <SectionPicker code={code} sections={sections} current={section} label={label} />}
 

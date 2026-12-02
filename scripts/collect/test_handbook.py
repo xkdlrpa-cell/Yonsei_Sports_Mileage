@@ -287,6 +287,19 @@ class RankStatsScriptTest(unittest.TestCase):
         self.assertNotIn("9", [str(v) for k, v in out.items() if k not in ("rankRows", "admittedCount")])
 
 
+class OnlyTermTest(unittest.TestCase):
+    def test_codes_and_done_only_with_results(self):
+        import collect_cutoffs
+        with tempfile.TemporaryDirectory() as d:
+            cat = Path(d) / "cat.csv"
+            cat.write_text("syy,smtDivCd,course,section,lab\n2026,10,SLS1,01,00\n2026,20,SLS2,01,00\n", encoding="utf-8")
+            self.assertEqual(collect_cutoffs.section_codes(cat, "2026-20"), ["SLS2-01-00"])
+            self.assertEqual(len(collect_cutoffs.section_codes(cat)), 2)
+            run = Path(d) / "run"; run.mkdir()
+            (run / "mileage_results.csv").write_text("course,section,syy,smtDivCd\nSLS2,01,2026,20\nSLS3,01,2025,20\n", encoding="utf-8")
+            self.assertEqual(collect_cutoffs.sections_with_results([run], "2026-20"), {"SLS2-01"})
+
+
 class UpdateTermTest(unittest.TestCase):
     def test_default_term_by_month(self):
         import update_term
