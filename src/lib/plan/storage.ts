@@ -45,6 +45,7 @@ export function parsePlan(text: string): SavedPlan | null {
     const credits = typeof e.credits === "number" && e.credits > 0 && e.credits <= 6 ? e.credits : null;
     if (credits === null) continue;
     const status = STATUSES.includes(e.status as EntryStatus) ? (e.status as EntryStatus) : "unsure";
+    if (entries.some((x) => x.code === code)) continue; // 같은 학정번호는 처음 것만
     entries.push({ code, credits, status, ...(e.custom === true ? { custom: true } : {}) });
   }
   return { v: 1, profile, entries };

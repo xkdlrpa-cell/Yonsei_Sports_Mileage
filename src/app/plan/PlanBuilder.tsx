@@ -140,6 +140,8 @@ export default function PlanBuilder({ courses, hints, rules }: { courses: PlanCo
   const [customCredits, setCustomCredits] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [keepBroken, setKeepBroken] = useState(false);
+  const creditsOf = useMemo(() => new Map(courses.filter((c) => c.credits > 0).map((c) => [c.code, c.credits])), [courses]);
 
   // 저장본은 첫 렌더 뒤에 읽는다(서버 렌더와 어긋나지 않게)
   useEffect(() => {
@@ -147,23 +149,31 @@ export default function PlanBuilder({ courses, hints, rules }: { courses: PlanCo
     const plan = stored ? parsePlan(stored) : null;
     /* eslint-disable react-hooks/set-state-in-effect -- 브라우저 저장소는 마운트 뒤에만 읽을 수 있다(서버 렌더와 맞추려고) */
     if (plan) {
+      // 목록에 있는 과목은 학점을 수강편람 값으로 맞춘다(가져온 파일의 임의 학점 방지)
       setProfile(plan.profile);
-      setEntries(plan.entries);
+      setEntries(plan.entries.map((e) => (creditsOf.has(e.code) ? { ...e, credits: creditsOf.get(e.code)! } : e)));
       setSave(true);
+    } else if (stored) {
+      setMessage("이 기기에 저장된 기록을 읽지 못했습니다. 저장을 켜면 새 기록으로 덮어씁니다.");
+      setKeepBroken(true);
     }
     setLoaded(true);
     /* eslint-enable react-hooks/set-state-in-effect */
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 마운트 때 한 번만 읽는다
   }, []);
   useEffect(() => {
     if (!loaded) return;
-    writeStored(save ? serializePlan(profile, entries) : null);
-  }, [loaded, save, profile, entries]);
+    if (save) writeStored(serializePlan(profile, entries));
+    else if (!keepBroken) writeStored(null);
+  }, [loaded, save, profile, entries, keepBroken]);
 
   const byCode = useMemo(() => new Map(courses.map((c) => [c.code, c])), [courses]);
   const match = matchSet(profile, rules);
   const set = match.kind === "supported" ? match.set : match.kind === "unsupported" ? match.set : undefined;
   // 로드맵용 요건: 지원 세트, 없으면 같은 학번대 일반학생 세트를 '참고'로만 쓴다
   const refSet = set ?? rules.requirementSets.find((s) => s.autoEvaluate);
+  // 자동 판정 대상이 아니면 필수 과목 목록을 사실처럼 보여 주지 않는다
+  const refOnly = match.kind !== "supported";
   const result = match.kind === "supported" ? evaluate(match.set, entries) : null;
   const chosen = new Set(entries.map((e) => e.code));
   const years = useMemo(() => [...new Set(courses.flatMap((c) => c.terms.map((t) => t.slice(0, 4))))].sort().reverse(), [courses]);
@@ -199,13 +209,13 @@ export default function PlanBuilder({ courses, hints, rules }: { courses: PlanCo
     a.href = URL.createObjectURL(blob);
     a.download = "my-major-plan.json";
     a.click();
-    URL.revokeObjectURL(a.href);
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
   const importPlan = async (file: File) => {
     const plan = parsePlan(await file.text());
     if (!plan) return setMessage("가져올 수 없는 파일입니다. 이 화면에서 내보낸 파일인지 확인해 주세요.");
     setProfile(plan.profile);
-    setEntries(plan.entries);
+    setEntries(plan.entries.map((e) => (creditsOf.has(e.code) ? { ...e, credits: creditsOf.get(e.code)! } : e)));
     setMessage(`${plan.entries.length}개 과목을 가져왔습니다.`);
   };
   const clearAll = () => {
@@ -226,17 +236,28 @@ export default function PlanBuilder({ courses, hints, rules }: { courses: PlanCo
     : [];
   const requiredCodes = new Set(refSet?.requirements.flatMap((r) => r.requiredCourses) ?? []);
   const electiveReq = refSet?.requirements.find((r) => r.id === "elective");
-  const hiddenAthlete =
-    profile.studentType === "general" ? courses.filter((c) => c.athlete === "all" && !chosen.has(c.code)).length : 0;
   const candidates = refSet
     ? courses.filter((c) => {
         if (chosen.has(c.code) || requiredCodes.has(c.code)) return false;
         const r = requirementFor(c.code, refSet.requirements);
         if (!r || r.id !== electiveReq?.id) return false;
         if (profile.studentType === "general" && c.athlete === "all") return false;
+        // 개설 기록이 없는 과목(샘플·DB 모드 등)은 학기·연도로 거르지 않을 때만 보인다
+        if (c.terms.length === 0) return semFilter === "all" && yearFilter === "all";
         return c.terms.some((t) => termMatches(t, semFilter, yearFilter));
       })
     : [];
+  const hiddenAthlete =
+    profile.studentType === "general" && refSet
+      ? courses.filter(
+          (c) =>
+            c.athlete === "all" &&
+            !chosen.has(c.code) &&
+            requirementFor(c.code, refSet.requirements)?.id === electiveReq?.id &&
+            (c.terms.length === 0 || c.terms.some((t) => termMatches(t, semFilter, yearFilter))),
+        ).length
+      : 0;
+  const hasAthleteData = courses.some((c) => c.athlete);
 
   return (
     <div className="plan">
@@ -467,9 +488,15 @@ export default function PlanBuilder({ courses, hints, rules }: { courses: PlanCo
         <p className="small muted">
           과목마다 수강편람의 대상 학년, 최근 개설 학기, 이 사이트의 과거 마일리지 기록을 보여 줍니다. 공식 교과이수 로드맵의 권장 학기는 원문 확인 전이라 넣지 않았습니다. 과거 기록은 그 학기 결과일 뿐, 이번 학기에 몇 마일리지를 쓰라는 뜻이 아닙니다.
         </p>
-        {missingRequired.length > 0 && (
+        {refOnly && refSet && (
+          <p className="note warn-note small">
+            {match.kind === "incomplete" ? "기본 정보를 고르기 전이라" : "이 유형은 자동 판정 대상이 아니라"} 아래 과목 분류는{" "}
+            <b>{refSet.label}</b> 기준 참고용입니다. 내게 맞는 필수 과목은 학과 졸업요건 게시판으로 확인해 주세요.
+          </p>
+        )}
+        {missingRequired.length > 0 && !(refOnly && match.kind === "unsupported") && (
           <>
-            <h3 className="h3">아직 이수하지 않은 필수 과목</h3>
+            <h3 className="h3">{refOnly ? "필수 과목(22~26학번 일반학생 기준, 참고)" : "아직 이수하지 않은 필수 과목"}</h3>
             <ul className="cand-list card">
               {missingRequired.map(({ code, req }) => {
                 const c = byCode.get(code);
@@ -521,6 +548,11 @@ export default function PlanBuilder({ courses, hints, rules }: { courses: PlanCo
           {candidates.length}과목 · 개설 기록은 이 사이트가 모은 {years.length ? `${years[years.length - 1]}~${years[0]}년` : ""} 수강편람 기준
           {hiddenAthlete > 0 && ` · 운동부 전용 ${hiddenAthlete}과목은 일반학생이라 뺐습니다`}
         </p>
+        {!hasAthleteData && (
+          <p className="note warn-note small">
+            운동부(체육특기자) 전용 수업 목록은 아직 확인 중이라 표시하지 못했습니다. 일반학생은 들을 수 없는 과목이 후보에 섞여 있을 수 있으니 수강편람 비고를 함께 확인해 주세요.
+          </p>
+        )}
         {candidates.length === 0 ? (
           <p className="card empty">조건에 맞는 과목이 없습니다.</p>
         ) : (

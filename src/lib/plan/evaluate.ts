@@ -121,7 +121,12 @@ export function evaluate(set: RequirementSet, entries: PlanEntry[]): Evaluation 
     let verdict: Verdict;
     if (empty) verdict = "empty";
     else if (remaining === 0 && missingRequired.length === 0) verdict = "met";
-    else if (unsureCredits > 0) {
+    else if (
+      // 확인 필요 과목이 모두 인정될 때 충족으로 바뀌는 경우만 '확인 필요'. 그래도 모자라면 미충족
+      unsureCredits > 0 &&
+      doneCredits + unsureCredits >= r.minCredits &&
+      missingRequired.every((c) => mine.some((e) => e.code === c && e.status === "unsure"))
+    ) {
       verdict = "check";
       reasons.push(`확인 필요로 둔 ${unsureCredits}학점이 인정되는지에 따라 달라집니다.`);
     } else verdict = "unmet";
@@ -135,7 +140,11 @@ export function evaluate(set: RequirementSet, entries: PlanEntry[]): Evaluation 
   let totalVerdict: Verdict;
   if (empty) totalVerdict = "empty";
   else if (results.every((r) => r.verdict === "met") && remainingTotal === 0) totalVerdict = "met";
-  else if (results.some((r) => r.verdict === "check")) totalVerdict = "check";
+  else if (
+    results.every((r) => r.verdict === "met" || r.verdict === "check") &&
+    doneTotal + results.reduce((a, r) => a + r.unsureCredits, 0) >= set.majorTotal
+  )
+    totalVerdict = "check";
   else totalVerdict = "unmet";
 
   return {

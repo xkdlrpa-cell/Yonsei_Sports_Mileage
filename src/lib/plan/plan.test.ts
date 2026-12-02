@@ -95,6 +95,18 @@ describe("evaluate", () => {
   it("확인 필요 과목이 결과를 바꿀 수 있으면 확인 필요", () => {
     const e = evaluate(general, [{ code: "SLS1201", credits: 3, status: "unsure" }]);
     expect(e.results.find((r) => r.id === "foundation")!.verdict).toBe("check");
+    // 다른 요건이 모자라 총계는 확인 필요 과목과 상관없이 미충족
+    expect(e.total.verdict).toBe("unmet");
+  });
+  it("확인 필요 과목이 모두 인정돼도 모자라면 미충족", () => {
+    const e = evaluate(general, [{ code: "SLS2002", credits: 3, status: "unsure" }, { code: "SLS4202", credits: 1, status: "unsure" }]);
+    expect(e.results.find((r) => r.id === "elective")!.verdict).toBe("unmet");
+    expect(e.results.find((r) => r.id === "practical")!.verdict).toBe("unmet"); // SLS4102는 아예 없음
+  });
+  it("남은 것이 확인 필요 과목뿐이면 총계도 확인 필요", () => {
+    const electives = Array.from({ length: 17 }, (_, i) => done(`SLS3${String(100 + i)}`));
+    const e = evaluate(general, [done("SLS1201"), done("SLS4102", 1), { code: "SLS4202", credits: 1, status: "unsure" }, ...electives, done("PED2202")]);
+    expect(e.results.map((r) => r.verdict)).toEqual(["met", "check", "met"]);
     expect(e.total.verdict).toBe("check");
   });
   it("같은 학정번호는 한 번만 센다(재수강·UT세미나 중복)", () => {
@@ -133,6 +145,10 @@ describe("storage", () => {
     expect(p.profile).toEqual({ entryYear: 2024, studentType: null, majorType: "single" });
     expect(p.entries).toEqual([{ code: "SLS1201", credits: 3, status: "done" }]);
     expect(JSON.stringify(p)).not.toMatch(/2022000000|홍길동|A\+/);
+  });
+  it("같은 학정번호가 여러 번 오면 처음 것만", () => {
+    const p = parsePlan(JSON.stringify({ v: 1, profile: {}, entries: [done("SLS1201"), { code: "SLS1201", credits: 6, status: "taking" }] }))!;
+    expect(p.entries).toEqual([done("SLS1201")]);
   });
   it("형식이 틀리면 null", () => {
     expect(parsePlan("not json")).toBeNull();
