@@ -54,9 +54,20 @@ export interface RequirementSet {
   nonCourse: NonCourseRequirement[];
 }
 
+/** 공식 자료에 적힌 권장 수강 시기. 학번(cohort)이 정해진 안내만 넣는다 */
+export interface Recommendation {
+  code: string;
+  name: string;
+  when: string;
+  cohort: number;
+  source: string;
+  note?: string;
+}
+
 export interface RuleBook {
   schema: number;
   sources: RuleSource[];
+  recommendations?: Recommendation[];
   requirementSets: RequirementSet[];
 }
 

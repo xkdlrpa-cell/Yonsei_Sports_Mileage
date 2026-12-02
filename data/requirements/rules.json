@@ -10,7 +10,7 @@
       "postedOn": "2025-06-25",
       "updatedOn": "2026-09-04",
       "checkedOn": "2026-12-02",
-      "howChecked": "게시글과 첨부 PDF의 텍스트를 읽어 확인. PDF 표가 열 순서가 섞여 추출되어, 숫자는 일반학생·체육특기자 구분이 맞는지 원본 표와 한 번 더 대조해야 한다."
+      "howChecked": "첨부 PDF 원본 표를 읽어 확인(정섭이 내려받아 준 파일과 대조, 2026-12-02). 일반학생·체육특기자 구분, 인정 PED 과목, 교차인정 표 모두 일치."
     },
     {
       "id": "sis-notice-220796",
@@ -31,6 +31,16 @@
       "updatedOn": null,
       "checkedOn": "2026-12-02",
       "howChecked": "수강편람 화면 조회 결과에서 인정 PED 과목의 학점(모두 3학점), 대상 학년, 2026년 개설 학기를 확인. 2026년 이전 개설 이력은 받지 않았다."
+    },
+    {
+      "id": "uc-freshman-guide-2026",
+      "title": "2026-1 신입생 학사지도 자료집 (교육과학계열 67~68쪽)",
+      "url": "https://universitycollege.yonsei.ac.kr/uc/notice/student-notice.do?mode=download&articleNo=12458&attachNo=12746",
+      "publisher": "연세대학교 학부대학",
+      "postedOn": null,
+      "updatedOn": null,
+      "checkedOn": "2026-12-02",
+      "howChecked": "PDF 68쪽 '2026-1학기 교육과학계열 권장 수강과목' 표를 읽어 확인. 학년별 4년 로드맵은 이 자료에 없음."
     }
   ],
   "requirementSets": [
@@ -218,6 +228,16 @@
       ],
       "extraCourses": [],
       "nonCourse": []
+    }
+  ],
+  "recommendations": [
+    {
+      "code": "SLS2210",
+      "name": "야구(1)",
+      "when": "1학년 1학기",
+      "cohort": 2026,
+      "source": "uc-freshman-guide-2026",
+      "note": "2026학번 1학기 권장 수강과목(전공선택, 스포츠응용산업학 전공)"
     }
   ]
 }

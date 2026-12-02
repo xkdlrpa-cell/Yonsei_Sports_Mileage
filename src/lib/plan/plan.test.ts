@@ -18,6 +18,7 @@ describe("규칙 파일", () => {
       for (const n of s.nonCourse) expect(ids.has(n.source)).toBe(true);
     }
     for (const s of RULES.sources) expect(s.checkedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    for (const r of RULES.recommendations ?? []) expect(ids.has(r.source)).toBe(true);
   });
   it("22~26 일반학생 전공요건은 공식 PDF 숫자(3·2·52, 총 57)와 같다", () => {
     expect(general.requirements.map((r) => [r.id, r.minCredits])).toEqual([

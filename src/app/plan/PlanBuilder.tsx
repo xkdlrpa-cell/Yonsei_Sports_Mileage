@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { RecordStatus } from "@/lib/mileage";
 import type { PlanCourse } from "@/lib/plan/catalog";
 import { evaluate, normalizeCode, requirementFor, STATUS_LABEL, VERDICT_LABEL, type EntryStatus, type PlanEntry, type Verdict } from "@/lib/plan/evaluate";
-import { matchSet, type MajorType, type Profile, type RuleBook, type StudentType } from "@/lib/plan/rules";
+import { matchSet, type MajorType, type Profile, type Recommendation, type RuleBook, type StudentType } from "@/lib/plan/rules";
 import { parsePlan, serializePlan, STORAGE_KEY } from "@/lib/plan/storage";
 import { StatusText } from "../CourseBrowser";
 
@@ -60,10 +60,15 @@ function gradeText(c: PlanCourse) {
   return c.grades.length ? `수강편람 대상 ${c.grades.join("·")}학년` : null;
 }
 
-function CourseFacts({ c, hint }: { c: PlanCourse; hint?: MileageHint }) {
+function CourseFacts({ c, hint, recs }: { c: PlanCourse; hint?: MileageHint; recs?: Recommendation[] }) {
   const g = gradeText(c);
   return (
     <>
+      {recs?.map((r) => (
+        <div className="meta" key={`${r.cohort}-${r.when}`}>
+          <span className="tag">공식 권장: {String(r.cohort).slice(2)}학번 {r.when}</span>
+        </div>
+      ))}
       <div className="meta">
         <span>
           {c.code} · {c.credits}학점{g ? ` · ${g}` : ""}
@@ -176,6 +181,7 @@ export default function PlanBuilder({ courses, hints, rules }: { courses: PlanCo
   const refOnly = match.kind !== "supported";
   const result = match.kind === "supported" ? evaluate(match.set, entries) : null;
   const chosen = new Set(entries.map((e) => e.code));
+  const recsOf = (code: string) => (rules.recommendations ?? []).filter((r) => r.code === code);
   const years = useMemo(() => [...new Set(courses.flatMap((c) => c.terms.map((t) => t.slice(0, 4))))].sort().reverse(), [courses]);
 
   const q = query.trim().toLowerCase().replace(/\s+/g, "");
@@ -325,7 +331,7 @@ export default function PlanBuilder({ courses, hints, rules }: { courses: PlanCo
           )}
           {profile.studentType === "athlete" && (
             <p className="small muted">
-              학과 기준상 3학년 2학기 이수 전에 운동부를 그만두면 일반학생 졸업요건을 따릅니다. 해당되면 일반학생으로 골라 주세요.
+              학과 기준상 3학년 2학기 이수 직전에 운동부를 그만두면 일반학생 졸업요건을 따릅니다. 해당되면 일반학생으로 골라 주세요.
             </p>
           )}
         </div>
@@ -486,7 +492,7 @@ export default function PlanBuilder({ courses, hints, rules }: { courses: PlanCo
       <section aria-labelledby="step4">
         <h2 id="step4">4. 앞으로 확인할 과목</h2>
         <p className="small muted">
-          과목마다 수강편람의 대상 학년, 최근 개설 학기, 이 사이트의 과거 마일리지 기록을 보여 줍니다. 공식 교과이수 로드맵의 권장 학기는 원문 확인 전이라 넣지 않았습니다. 과거 기록은 그 학기 결과일 뿐, 이번 학기에 몇 마일리지를 쓰라는 뜻이 아닙니다.
+          과목마다 수강편람의 대상 학년, 최근 개설 학기, 이 사이트의 과거 마일리지 기록을 보여 줍니다. 학년별 공식 권장 학기는 확인한 자료(2026 신입생 자료집)에 1학년 1학기분만 있어, 그 과목에만 &lsquo;공식 권장&rsquo;을 붙였습니다. 과거 기록은 그 학기 결과일 뿐, 이번 학기에 몇 마일리지를 쓰라는 뜻이 아닙니다.
         </p>
         {refOnly && refSet && (
           <p className="note warn-note small">
@@ -506,7 +512,7 @@ export default function PlanBuilder({ courses, hints, rules }: { courses: PlanCo
                       <b>{c?.name ?? code}</b>
                       <span className="tag">{req}</span>
                     </div>
-                    {c && <CourseFacts c={c} hint={hints[code]} />}
+                    {c && <CourseFacts c={c} hint={hints[code]} recs={recsOf(code)} />}
                     {c?.hasMileage && <Link href={`/courses/${code}`}>과거 마일리지 기록 보기 →</Link>}
                   </li>
                 );
@@ -573,7 +579,7 @@ export default function PlanBuilder({ courses, hints, rules }: { courses: PlanCo
                         이수함
                       </button>
                     </div>
-                    <CourseFacts c={c} hint={hints[c.code]} />
+                    <CourseFacts c={c} hint={hints[c.code]} recs={recsOf(c.code)} />
                     {c.hasMileage && <Link href={`/courses/${c.code}`}>과거 마일리지 기록 보기 →</Link>}
                   </li>
                 ))}
@@ -618,7 +624,7 @@ export default function PlanBuilder({ courses, hints, rules }: { courses: PlanCo
         </div>
       </section>
 
-      {refSet && <Sources rules={rules} ids={refSet.sources} />}
+      {refSet && <Sources rules={rules} ids={[...refSet.sources, ...new Set((rules.recommendations ?? []).map((r) => r.source))]} />}
     </div>
   );
 }
