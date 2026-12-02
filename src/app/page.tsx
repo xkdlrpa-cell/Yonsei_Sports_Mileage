@@ -5,11 +5,16 @@ import { compareTerm, recordStatus, summarizeCourses, termLabel } from "@/lib/mi
 import CourseBrowser, { type CourseRow } from "./CourseBrowser";
 
 export default async function Home() {
-  const { courses, records, collectedOn, offered } = await loadDataset();
+  const { courses, records, collectedOn, offered, sectionNames } = await loadDataset();
   const offeredNow = new Set(offered?.codes ?? []);
   const offeredLabel = offered ? termLabel(offered) : null;
   const byCode = new Map(courses.map((c) => [c.code, c]));
   const summaries = summarizeCourses(records);
+  // 검색용: 분반별 최근 주제(UT세미나처럼 분반마다 주제가 다른 과목). 과목명과 같은 이름은 뺀다
+  const topicsOf = (code: string) =>
+    Object.entries(sectionNames)
+      .filter(([k, name]) => k.startsWith(`${code}-`) && name !== byCode.get(code)?.name)
+      .map(([k, name]) => ({ section: k.slice(code.length + 1), name }));
   const sectionCount = (code: string) => new Set(records.filter((r) => r.course === code).map((r) => r.section)).size;
 
   const rows: CourseRow[] = summaries.map((s) => {
@@ -26,6 +31,8 @@ export default async function Home() {
       status: recordStatus(s.latest),
       avg: s.latest.avgMlg,
       avgChange: s.avgChange,
+      topicChanged: s.topicChanged,
+      topics: topicsOf(s.course),
       sections: sectionCount(s.course),
       offeredNow: offeredNow.has(s.course),
     };
@@ -36,7 +43,7 @@ export default async function Home() {
     if (withRecords.has(c.code)) continue;
     rows.push({
       code: c.code, name: c.name, category: c.category, section: null, term: null, capacity: null,
-      applicants: null, rate: null, status: null, avg: null, avgChange: null, sections: 0, offeredNow: offeredNow.has(c.code),
+      applicants: null, rate: null, status: null, avg: null, avgChange: null, topicChanged: false, topics: [], sections: 0, offeredNow: offeredNow.has(c.code),
     });
   }
   const terms = [...records].sort(compareTerm);

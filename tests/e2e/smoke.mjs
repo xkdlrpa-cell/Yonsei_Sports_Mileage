@@ -3,6 +3,7 @@
 //   BASE_URL=http://localhost:3000 npm run test:e2e
 // 수집한 실제 CSV(data/catalog, data/mileage) 기준으로 확인한다.
 import assert from "node:assert/strict";
+import { AxeBuilder } from "@axe-core/playwright";
 import { chromium } from "playwright";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
@@ -37,6 +38,15 @@ for (const [label, viewport] of [["모바일", { width: 375, height: 800 }], ["P
     assert.equal(await page.locator(list).count(), 1);
   });
 
+  await check(`${label}: UT세미나 주제로 검색하면 그 분반으로 바로 감`, async () => {
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.getByRole("searchbox").fill("프로야구분석");
+    await page.waitForTimeout(200);
+    assert.equal(await page.locator(list).count(), 1);
+    const link = page.locator(`${list} a`).first();
+    assert.match(await link.getAttribute("href"), /section=21/);
+  });
+
   await check(`${label}: 가로 스크롤 없음`, async () => {
     for (const u of ["/", "/courses/SLS2002", "/about"]) {
       await page.goto(BASE + u, { waitUntil: "networkidle" });
@@ -66,6 +76,29 @@ for (const [label, viewport] of [["모바일", { width: 375, height: 800 }], ["P
   await check(`${label}: 동점 갈림 안내(SLS2002-01 2026-2)`, async () => {
     await page.goto(BASE + "/courses/SLS2002?section=01", { waitUntil: "networkidle" });
     assert.match(await page.locator("main").innerText(), /6 마일리지를 쓴 \d+명 중 \d+명만 확정/);
+  });
+
+  await check(`${label}: 접근성 검사(axe) 심각·치명 위반 없음`, async () => {
+    const found = [];
+    for (const u of ["/", "/courses/SLS2002?section=21", "/about"]) {
+      await page.goto(BASE + u, { waitUntil: "load", timeout: 60000 });
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      for (const v of violations.filter((v) => v.impact === "serious" || v.impact === "critical")) {
+        found.push(`${u} ${v.id}(${v.nodes.length}): ${v.nodes[0]?.target.join(" ")}`);
+      }
+    }
+    assert.deepEqual(found, []);
+  });
+
+  await check(`${label}: 키보드로 검색창 → 첫 과목 링크까지 이동`, async () => {
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.getByRole("searchbox").focus();
+    await page.keyboard.type("수영");
+    for (let i = 0; i < 8; i++) {
+      await page.keyboard.press("Tab");
+      if (await page.evaluate(() => document.activeElement?.closest(".course-list, table") !== null)) break;
+    }
+    assert.ok(await page.evaluate(() => document.activeElement?.tagName === "A"), "Tab 으로 과목 링크에 닿지 못함");
   });
 
   await check(`${label}: 화면 오류 없음`, async () => assert.deepEqual(errors, []));

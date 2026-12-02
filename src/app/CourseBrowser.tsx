@@ -17,6 +17,10 @@ export interface CourseRow {
   status: RecordStatus | null;
   avg: number | null;
   avgChange: number | null;
+  /** 직전 개설 학기와 주제가 달라 평균 변화를 비교하지 않음 */
+  topicChanged: boolean;
+  /** 분반별 주제(검색 대상) */
+  topics: { section: string; name: string }[];
   sections: number;
   /** 개설 목록의 가장 최근 학기에 열렸는지 */
   offeredNow: boolean;
@@ -66,16 +70,24 @@ export default function CourseBrowser({ rows, offeredLabel }: { rows: CourseRow[
   const categories = useMemo(() => ["전체", ...[...new Set(rows.map((r) => r.category))].sort()], [rows]);
 
   const shown = useMemo(() => {
-    const needle = q.trim().toLowerCase().replace(/\s+/g, "");
-    const list = rows.filter(
-      (r) =>
-        (!needle || r.name.toLowerCase().replace(/\s+/g, "").includes(needle) || r.code.toLowerCase().includes(needle)) &&
-        (category === "전체" || r.category === category) &&
-        (!overOnly || r.status?.kind === "cutoff" || r.status?.kind === "provisional" || r.status?.kind === "unknown") &&
-        (!nowOnly || r.offeredNow),
-    );
+    const norm = (t: string) => t.toLowerCase().replace(/\s+/g, "");
+    const needle = norm(q.trim());
+    const list = rows
+      .map((r) => {
+        // 과목명·학정번호에 안 걸리고 분반 주제에만 걸리면, 그 분반으로 바로 가게 한다
+        const direct = !needle || norm(r.name).includes(needle) || r.code.toLowerCase().includes(needle);
+        const topic = !direct ? r.topics.find((t) => norm(t.name).includes(needle)) : undefined;
+        return { r, ok: direct || !!topic, topic };
+      })
+      .filter(
+        ({ r, ok }) =>
+          ok &&
+          (category === "전체" || r.category === category) &&
+          (!overOnly || r.status?.kind === "cutoff" || r.status?.kind === "provisional" || r.status?.kind === "unknown") &&
+          (!nowOnly || r.offeredNow),
+      );
     const byName = (a: CourseRow, b: CourseRow) => a.name.localeCompare(b.name, "ko");
-    return list.sort((a, b) => {
+    return list.sort(({ r: a }, { r: b }) => {
       // 기록 없는 과목은 항상 뒤로
       if (!!a.status !== !!b.status) return a.status ? -1 : 1;
       if (sort === "name") return byName(a, b);
@@ -84,16 +96,19 @@ export default function CourseBrowser({ rows, offeredLabel }: { rows: CourseRow[
     });
   }, [rows, q, category, overOnly, nowOnly, sort]);
 
-  const href = (r: CourseRow) => `/courses/${r.code}${r.section ? `?section=${r.section}` : ""}`;
+  const href = (r: CourseRow, topic?: { section: string }) => {
+    const sec = topic?.section ?? r.section;
+    return `/courses/${r.code}${sec ? `?section=${sec}` : ""}`;
+  };
 
   return (
     <>
       <form className="filters" role="search" onSubmit={(e) => e.preventDefault()}>
         <label className="field grow">
-          <span className="sr-only">과목명 또는 학정번호 검색</span>
+          <span className="sr-only">과목명, 학정번호, 분반 주제 검색</span>
           <input
             type="search"
-            placeholder="과목명 또는 학정번호 (예: 수영, SLS2002)"
+            placeholder="과목명·학정번호·주제 (예: 수영, SLS2002, 야구)"
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
@@ -147,13 +162,14 @@ export default function CourseBrowser({ rows, offeredLabel }: { rows: CourseRow[
             </tr>
           </thead>
           <tbody>
-            {shown.map((r) => (
+            {shown.map(({ r, topic }) => (
               <tr key={r.code}>
                 <td className="name-cell">
-                  <Link href={href(r)}>{r.name}</Link>
+                  <Link href={href(r, topic)}>{r.name}</Link>
+                  {topic && <div className="small">{topic.section}분반 · {topic.name}</div>}
                   <div className="muted small">
                     {r.code}
-                    {r.section && `-${r.section}`}
+                    {r.section && (topic && topic.section !== r.section ? ` · 수치는 ${r.section}분반 기준` : `-${r.section}`)}
                     {r.sections > 1 && ` · 분반 ${r.sections}개`}
                   </div>
                 </td>
@@ -170,7 +186,7 @@ export default function CourseBrowser({ rows, offeredLabel }: { rows: CourseRow[
                 </td>
                 <td className="num">{r.avg ?? "–"}</td>
                 <td className="num">
-                  <Change value={r.avgChange} />
+                  {r.topicChanged ? <span className="muted small">주제 바뀜</span> : <Change value={r.avgChange} />}
                 </td>
               </tr>
             ))}
@@ -179,13 +195,14 @@ export default function CourseBrowser({ rows, offeredLabel }: { rows: CourseRow[
       </div>
 
       <ul className="card course-list">
-        {shown.map((r) => (
+        {shown.map(({ r, topic }) => (
           <li key={r.code}>
-            <Link href={href(r)} className="course-item">
+            <Link href={href(r, topic)} className="course-item">
               <div className="name">{r.name}</div>
+              {topic && <div className="small">{topic.section}분반 · {topic.name}</div>}
               <div className="muted small">
                 {r.code}
-                {r.section && `-${r.section}`} · {r.category}
+                {r.section && (topic && topic.section !== r.section ? ` · 수치는 ${r.section}분반 기준` : `-${r.section}`)} · {r.category}
                 {r.sections > 1 && ` · 분반 ${r.sections}개`}
                 {r.offeredNow && offeredLabel && ` · ${offeredLabel} 개설`}
               </div>
@@ -197,11 +214,13 @@ export default function CourseBrowser({ rows, offeredLabel }: { rows: CourseRow[
                 <span>
                   확정자 최저 <StatusText status={r.status} />
                 </span>
+                {r.status?.tie && <span className="tie-text">{r.status.tie}</span>}
                 {r.avg !== null && (
                   <span>
                     평균 <b>{r.avg}</b>
                   </span>
                 )}
+                {r.topicChanged && <span>평균 변화: 주제 바뀜</span>}
                 {r.avgChange !== null && (
                   <span>
                     평균 변화(직전 개설 대비) <Change value={r.avgChange} />
