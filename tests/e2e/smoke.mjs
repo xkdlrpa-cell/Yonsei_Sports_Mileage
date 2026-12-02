@@ -29,22 +29,25 @@ for (const [label, viewport] of [["모바일", { width: 375, height: 800 }], ["P
   await check(`${label}: 첫 화면 검색으로 목록이 줄어듦`, async () => {
     await page.goto(BASE + "/", { waitUntil: "networkidle" });
     const before = await page.locator(list).count();
-    await page.getByRole("searchbox").fill("UT세미나");
+    await page.getByRole("searchbox").fill("수영");
     await page.waitForTimeout(200);
     const after = await page.locator(list).count();
     assert.ok(before > 50 && after >= 1 && after < 5, `검색 전 ${before}, 후 ${after}`);
-    await page.getByRole("searchbox").fill("SLS2002");
+    await page.getByRole("searchbox").fill("SLS4305");
     await page.waitForTimeout(200);
     assert.equal(await page.locator(list).count(), 1);
   });
 
-  await check(`${label}: UT세미나 주제로 검색하면 그 분반으로 바로 감`, async () => {
+  await check(`${label}: UT세미나는 분반 주제가 목록에 한 줄씩 보이고, 그 분반으로 바로 감`, async () => {
     await page.goto(BASE + "/", { waitUntil: "networkidle" });
     await page.getByRole("searchbox").fill("프로야구분석");
     await page.waitForTimeout(200);
-    assert.equal(await page.locator(list).count(), 1);
-    const link = page.locator(`${list} a`).first();
-    assert.match(await link.getAttribute("href"), /section=21/);
+    const rows = page.locator(list);
+    assert.ok((await rows.count()) >= 1);
+    for (const row of await rows.all()) {
+      assert.match(await row.innerText(), /UT세미나\(프로야구분석하기\)/);
+      assert.match(await row.locator("a").first().getAttribute("href"), /section=\d{2}/);
+    }
   });
 
   await check(`${label}: 가로 스크롤 없음`, async () => {
