@@ -16,8 +16,8 @@ export interface Dataset {
 }
 
 const COLLECTED = {
-  catalog: path.join(process.cwd(), "data", "catalog", "sls_sections.csv"),
-  mileage: path.join(process.cwd(), "data", "mileage", "sls_mileage.csv"),
+  catalog: path.join(/* turbopackIgnore: true */ process.cwd(), "data", "catalog", "sls_sections.csv"),
+  mileage: path.join(/* turbopackIgnore: true */ process.cwd(), "data", "mileage", "sls_mileage.csv"),
 };
 
 async function exists(p: string): Promise<boolean> {
@@ -47,7 +47,7 @@ async function loadCollected(): Promise<Dataset> {
 }
 
 async function loadCsv(): Promise<Dataset> {
-  const dir = path.join(process.cwd(), "data", "sample");
+  const dir = path.join(/* turbopackIgnore: true */ process.cwd(), "data", "sample");
   const [courses, mileage] = await Promise.all([
     readFile(path.join(dir, "courses.csv"), "utf-8"),
     readFile(path.join(dir, "mileage.csv"), "utf-8"),
