@@ -65,7 +65,7 @@ export function summarizeCourses(records: MileageRecord[]): CourseSummary[] {
   return out.sort((a, b) => (b.latestRate ?? -1) - (a.latestRate ?? -1) || a.course.localeCompare(b.course));
 }
 
-export type StatusKind = "cutoff" | "open" | "open-unconfirmed" | "no-capacity" | "no-applicants" | "unknown";
+export type StatusKind = "cutoff" | "provisional" | "open" | "open-unconfirmed" | "no-capacity" | "no-applicants" | "unknown";
 
 export interface RecordStatus {
   kind: StatusKind;
@@ -75,6 +75,12 @@ export interface RecordStatus {
   tie: string | null;
   /** 자료끼리 맞지 않을 때의 경고(검증 필요) */
   warning: string | null;
+}
+
+/** 우선대상자 안내. 확정자 최저는 이들을 빼고 계산했다 */
+export function priorityNote(r: Pick<MileageRecord, "rank">): string | null {
+  const n = r.rank?.priorityAdmitted ?? 0;
+  return n > 0 ? `정책상 우선대상자 ${n}명은 마일리지와 별개로 확정돼 확정자 최저 계산에서 뺐습니다` : null;
 }
 
 /**
@@ -98,8 +104,13 @@ export function recordStatus(
   }
   if (r.applicants === 0) return { kind: "no-applicants", text: "신청 없음", tie: null, warning: warnings[0] ?? null };
   if (isOversubscribed(r)) {
-    if (rank && rank.admittedCount !== r.capacity) warnings.push(`확정 ${rank.admittedCount}명이 정원 ${r.capacity}명과 다름`);
+    // 우선대상자(비고 '*')는 정원 안에 들어가기도 하고 정원 밖으로 더해지기도 한다(2026-12-02 실측). 둘 중 하나면 정상
+    if (rank && rank.admittedCount !== r.capacity && rank.admittedCount - rank.priorityAdmitted !== r.capacity) {
+      warnings.push(`확정 ${rank.admittedCount}명(우선대상자 ${rank.priorityAdmitted}명 포함)이 정원 ${r.capacity}명과 맞지 않음`);
+    }
     if (r.cutoffMlg === null) return { kind: "unknown", text: "확인 필요", tie: null, warning: warnings[0] ?? null };
+    // 검증이 끝나지 않은 숫자는 정상 값과 구분한다(정렬·차트에서 빠짐)
+    if (warnings.length) return { kind: "provisional", text: `${r.cutoffMlg}`, tie: null, warning: warnings[0] };
     let tie: string | null = null;
     if (rank && rank.tiedAtCutoff !== null && rank.tiedAdmitted !== null && rank.tiedAtCutoff > rank.tiedAdmitted) {
       tie = `${r.cutoffMlg} 마일리지를 쓴 ${rank.tiedAtCutoff}명 중 ${rank.tiedAdmitted}명만 확정`;
@@ -144,6 +155,8 @@ export function shortStatus(st: RecordStatus): string {
   switch (st.kind) {
     case "cutoff":
       return st.text;
+    case "provisional":
+      return "검증 필요";
     case "open":
     case "open-unconfirmed":
       return "미충족";

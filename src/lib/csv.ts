@@ -74,6 +74,16 @@ export function parseMileageCsv(text: string): MileageRecord[] {
         throw new CsvError(`${line}행 cutoffMlg: 최저~최고 범위 밖 (${rec.cutoffMlg})`);
       }
     }
+    // 소수 신청 학기의 개인 값 공개 금지(수집 스크립트 public_row 와 같은 규칙)
+    if (rec.applicants < 3 && [rec.minMlg, rec.avgMlg, rec.maxMlg, rec.cutoffMlg].some((v) => v !== null)) {
+      throw new CsvError(`${line}행: 신청 ${rec.applicants}명 학기에 최저·평균·최고·확정자 최저가 있음(개인 값 노출)`);
+    }
+    if (rec.applicants === 3 && (rec.avgMlg !== null || rec.cutoffMlg !== null)) {
+      throw new CsvError(`${line}행: 신청 3명 학기에 평균이나 확정자 최저가 있음(최저·최고와 함께 가운데 값이 나옴)`);
+    }
+    if (rec.applicants === 4 && rec.cutoffMlg !== null && rec.avgMlg !== null) {
+      throw new CsvError(`${line}행: 신청 4명 학기에 확정자 최저와 평균이 함께 있음(남은 한 명이 역산됨)`);
+    }
     if (rec.minMlg !== null && rec.maxMlg !== null && rec.minMlg > rec.maxMlg) {
       throw new CsvError(`${line}행: minMlg(${rec.minMlg})가 maxMlg(${rec.maxMlg})보다 큼`);
     }
@@ -157,7 +167,10 @@ export function parseTermTopics(text: string): Record<string, string> {
 /** 순위 집계 한 줄의 내부 규칙 검사. CSV와 Supabase 경로가 함께 쓴다. 문제가 있으면 설명을, 없으면 null */
 export function rankStatsProblem(s: RankStats): string | null {
   if (s.admittedCount > s.rankRows) return "확정 인원이 순위 표 행 수보다 많음";
-  if (s.majorAdmitted + s.otherAdmitted !== s.admittedCount) return "전공+비전공 확정 인원이 전체와 다름";
+  if (s.priorityAdmitted > s.admittedCount) return "우선대상자가 확정 인원보다 많음";
+  if ((s.cutoffMlg === null) !== (s.tiedAtCutoff === null)) return "확정자 최저와 동점 집계 중 하나만 있음";
+  // 집단별 인원은 우선대상자를 뺀 경쟁 확정자 기준이다
+  if (s.majorAdmitted + s.otherAdmitted !== s.admittedCount - s.priorityAdmitted) return "전공+비전공 확정 인원이 (전체-우선대상자)와 다름";
   if ((s.tiedAtCutoff === null) !== (s.tiedAdmitted === null)) return "동점 인원 두 칸 중 하나만 있음";
   if (s.tiedAtCutoff !== null && s.tiedAdmitted !== null && (s.tiedAdmitted > s.tiedAtCutoff || s.tiedAdmitted < 1)) {
     return `동점 확정 인원이 범위 밖 (${s.tiedAdmitted}/${s.tiedAtCutoff})`;
@@ -182,6 +195,7 @@ export function parseRankStatsCsv(text: string): Map<string, RankStats> {
       rankRows: intRequired(r.rankRows, "rankRows", line),
       admittedCount: intRequired(r.admittedCount, "admittedCount", line),
       cutoffMlg: intOrNull(r.cutoffMlg, "cutoffMlg", line),
+      priorityAdmitted: intOrNull(r.priorityAdmitted, "priorityAdmitted", line) ?? 0,
       tiedAtCutoff: intOrNull(r.tiedAtCutoff, "tiedAtCutoff", line),
       tiedAdmitted: intOrNull(r.tiedAdmitted, "tiedAdmitted", line),
       majorAdmitted: intRequired(r.majorAdmitted, "majorAdmitted", line),
@@ -212,8 +226,8 @@ export function attachExtras(
   return records.map((r) => {
     const key = `${r.course}-${r.section}-${r.syy}-${r.smtDivCd}`;
     const s = rank.get(key) ?? null;
-    const mismatch =
-      !!s && ((r.cutoffMlg === null) !== (s.tiedAtCutoff === null) || (s.cutoffMlg != null && s.cutoffMlg !== r.cutoffMlg));
+    // 결과 CSV의 확정자 최저와 순위 집계에서 따로 계산한 값이 정확히 같아야 한다(둘 다 없음도 일치로 본다)
+    const mismatch = !!s && s.cutoffMlg !== r.cutoffMlg;
     return { ...r, rank: mismatch ? null : s, rankMismatch: mismatch, topic: topics[key] ?? null };
   });
 }

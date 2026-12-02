@@ -93,6 +93,34 @@ def to_csv_row(course: CourseKey, syy: str, smt: str, row: dict[str, Any]) -> di
     return out
 
 
+SMALL_APPLICANTS = 3  # 신청이 이보다 적으면 최저·평균·최고·확정자 최저가 곧 개인 값이라 공개 파일에서 뺀다
+
+
+def public_row(row: dict[str, Any]) -> dict[str, Any]:
+    """웹사이트·저장소에 올리는 마일리지 결과 행에서 개인 값으로 되짚을 수 있는 칸을 비운다.
+
+    - 신청 1~2명: 최저·평균·최고·확정자 최저를 비운다(값이 곧 그 학생의 마일리지).
+    - 신청 3명: 평균·확정자 최저를 비운다(최저·최고와 함께 쓰면 가운데 학생 값이 나온다).
+    - 신청 4명이고 확정자 최저가 있으면 평균을 비운다(남은 한 명이 평균으로 역산된다).
+    학교 수강편람 화면은 이 값을 그대로 보여 주지만, 모아서 다시 공개하는 쪽에서 한 번 더 줄인다.
+    """
+    out = dict(row)
+    try:
+        n = int(str(out.get("applicants", "")).strip())
+    except ValueError:
+        return out
+    if n < SMALL_APPLICANTS:
+        for k in ("minMlg", "avgMlg", "maxMlg", "cutoffMlg"):
+            out[k] = ""
+    elif n == SMALL_APPLICANTS:
+        # 최저·최고에 평균이나 확정자 최저가 더해지면 세 명 값이 모두 나온다
+        out["avgMlg"] = out["cutoffMlg"] = ""
+    elif n == SMALL_APPLICANTS + 1 and str(out.get("cutoffMlg") or "") != "":
+        # 4명: 최저·최고·확정자 최저를 빼면 한 명만 남아 평균으로 역산된다
+        out["avgMlg"] = ""
+    return out
+
+
 def term_sequence(start_syy: int, start_smt: str, count: int) -> list[tuple[str, str]]:
     """정규학기(10, 20)만 최근부터 거슬러 올라간 목록."""
     out: list[tuple[str, str]] = []
@@ -124,7 +152,8 @@ def aggregate_rank(rows: list[dict[str, Any]], capacity: Any, applicants: Any = 
     - status: 처리 구분(mlgAppcsPrcesDivNm)별 인원과 마일리지 최저·최고. 어떤 구분이 '수강 확정'인지 실측으로 판단하기 위한 값.
     - rankCutoffMlg: 순위(mlgRank)가 정원 번째인 사람의 마일리지. 순위대로 정원만큼 들어갔다고 가정한 후보 커트라인.
     - tiesAtCutoff: 그 마일리지와 같은 값을 쓴 인원(동점자 처리 규칙 때문에 같은 점수도 갈릴 수 있음).
-    - admittedCount / cutoffMlg: 처리 구분 'Y'(수강 확정)인 인원과 그중 최저 마일리지.
+    - admittedCount: 수강여부 'Y' 인원(우선대상자 포함). priorityAdmitted: 그중 비고 '*' 우선대상자.
+    - cutoffMlg: 우선대상자를 뺀 확정자 중 최저 마일리지.
       2026-12-02 실측에서 정원 초과 과목의 'Y' 인원이 정원과 같았다(SLS2002 2026-2: 신청 19, 정원 10, Y 10).
       정원 미달이면 cutoffMlg 는 None(마일리지와 상관없이 들어갈 수 있었음).
     """
@@ -143,7 +172,14 @@ def aggregate_rank(rows: list[dict[str, Any]], capacity: Any, applicants: Any = 
     if cap and len(ranked) >= cap:
         cutoff = _int(ranked[cap - 1].get("mlgVal"))
     admitted_rows = [r for r in rows if str(r.get("mlgAppcsPrcesDivNm")) == ADMITTED]
-    admitted = [v for r in admitted_rows for v in [_int(r.get("mlgVal"))] if v is not None]
+    # 비고(remrk)에 '*'가 있으면 학과·대학·학교 정책에 따른 우선대상자다(수강편람 팝업 안내문).
+    # 마일리지 경쟁과 별개로 확정되므로, 확정자 최저·동점·집단별 최저는 우선대상자를 뺀 '경쟁 확정자'로 계산한다.
+    # (2026-12-02 실측: 정원보다 많이 확정된 2개 학기는 우선대상자 수만큼 초과였고, 우선대상자를 넣으면 최저가 4처럼 낮아지는 학기가 있었다)
+    is_priority = lambda r: "*" in str(r.get("remrk") or "")  # noqa: E731
+    priority = [r for r in admitted_rows if is_priority(r)]
+    competitive = [r for r in rows if not is_priority(r)]
+    comp_admitted = [r for r in competitive if str(r.get("mlgAppcsPrcesDivNm")) == ADMITTED]
+    admitted = [v for r in comp_admitted for v in [_int(r.get("mlgVal"))] if v is not None]
     # 정원 초과 여부는 사이트와 같은 기준(마일리지 결과의 신청 인원 cnt)으로 판단한다. 없으면 순위 행 수
     appl = _int(applicants)
     if appl is None:
@@ -154,11 +190,12 @@ def aggregate_rank(rows: list[dict[str, Any]], capacity: Any, applicants: Any = 
         if st["count"] < MIN_GROUP:
             st["minMlg"] = st["maxMlg"] = None
     cutoff_mlg = min(admitted) if oversubscribed and admitted else None
-    # 동점: 확정자 최저 마일리지와 같은 값을 쓴 전체 인원과 그중 확정된 인원
-    at_cut = [r for r in rows if cutoff_mlg is not None and _int(r.get("mlgVal")) == cutoff_mlg]
-    # 전공 여부(mjsbjYn, 화면 열 이름 '전공자/복수전공자(전공자정원포함여부)', 값 예: 'Y(Y)')별 확정자 최저. 3명 미만이면 숨김
+    # 동점: 확정자 최저와 같은 값을 쓴 경쟁 신청자 수와 그중 확정된 인원
+    at_cut = [r for r in competitive if cutoff_mlg is not None and _int(r.get("mlgVal")) == cutoff_mlg]
+
+    # 전공 여부(mjsbjYn, 화면 열 이름 '전공자/복수전공자(전공자정원포함여부)', 값 예: 'Y(Y)')별 경쟁 확정자 최저
     def group_min(major: bool) -> tuple[int, int | None]:
-        grp = [r for r in admitted_rows if str(r.get("mjsbjYn") or "").upper().startswith("Y") == major]
+        grp = [r for r in comp_admitted if str(r.get("mjsbjYn") or "").upper().startswith("Y") == major]
         vals = [v for r in grp for v in [_int(r.get("mlgVal"))] if v is not None]
         return len(grp), (min(vals) if oversubscribed and len(vals) >= MIN_GROUP else None)
 
@@ -169,9 +206,10 @@ def aggregate_rank(rows: list[dict[str, Any]], capacity: Any, applicants: Any = 
         major_min = other_min = None
     return {
         "applicants": appl,
-        "admittedCount": len(admitted_rows),  # 마일리지 값이 비어 있는 확정 행도 인원에는 센다
+        "admittedCount": len(admitted_rows),  # 우선대상자 포함 전체 확정 인원. 값이 빈 확정 행도 센다
         "tiedAtCutoff": len(at_cut) if cutoff_mlg is not None else None,
         "tiedAdmitted": sum(1 for r in at_cut if str(r.get("mlgAppcsPrcesDivNm")) == ADMITTED) if cutoff_mlg is not None else None,
+        "priorityAdmitted": len(priority),
         "majorAdmitted": major_n,
         "majorCutoffMlg": major_min,
         "otherAdmitted": other_n,
