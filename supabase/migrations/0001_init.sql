@@ -1,11 +1,12 @@
 -- 초안. 실제 DB에는 아직 적용하지 않았다(적용 전 정섭 확인 필요).
+-- 한 번도 적용하지 않았으므로 이 파일을 직접 고친다. 적용한 뒤부터는 바꾸지 말고 0002_ 이후 파일로 alter 한다.
 -- 공개 읽기 전용: 익명 키로는 select 만 되고, 쓰기는 service_role(수집 스크립트 업로드)만 한다.
 
 create table public.courses (
   code text primary key,
   name text not null,
   category text not null check (category in ('전공필수','전공선택','전공기초','기타')),
-  kind text not null check (kind in ('이론','실기','혼합')),
+  kind text not null check (kind in ('이론','실기','혼합','미분류')),
   evaluation text not null default '',
   credits smallint not null check (credits between 0 and 9),
   updated_at timestamptz not null default now()
@@ -24,6 +25,20 @@ create table public.mileage_results (
   avg_mlg numeric(6,2) check (avg_mlg >= 0),
   max_mlg integer check (max_mlg >= 0),
   cutoff_mlg integer check (cutoff_mlg >= 0), -- 수강 확정자 최저 마일리지(집계값)
+  topic text, -- 그 학기 그 분반의 교과목명(분반·학기마다 주제가 다른 과목)
+  -- 순위 표 집계값(학생 단위 행은 저장하지 않음). 순위를 받지 않았으면 모두 null
+  rank_rows integer check (rank_rows >= 0),
+  admitted_count integer check (admitted_count >= 0),
+  tied_at_cutoff integer check (tied_at_cutoff >= 0),
+  tied_admitted integer check (tied_admitted >= 0),
+  major_admitted integer check (major_admitted >= 0),
+  major_cutoff_mlg integer check (major_cutoff_mlg >= 0),
+  other_admitted integer check (other_admitted >= 0),
+  other_cutoff_mlg integer check (other_cutoff_mlg >= 0),
+  rank_checked_on date,
+  -- 집단별 최저는 두 집단 모두 3명 이상일 때만, 둘 다 함께 저장한다(한쪽만 있으면 전체 최저와 빼 보기로 개인 값이 드러남)
+  check ((major_cutoff_mlg is null) = (other_cutoff_mlg is null)),
+  check (major_cutoff_mlg is null or (major_admitted >= 3 and other_admitted >= 3)),
   collected_at timestamptz not null default now(),
   primary key (course, section, syy, smt_div_cd),
   check (min_mlg is null or max_mlg is null or min_mlg <= max_mlg)

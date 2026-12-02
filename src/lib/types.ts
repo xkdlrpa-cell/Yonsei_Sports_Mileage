@@ -45,6 +45,37 @@ export interface MileageRecord {
   maxMlg: number | null;
   /** 수강 확정자 중 최저 마일리지(학생별 순위 집계). 정원 미달이거나 집계 전이면 null */
   cutoffMlg: number | null;
+  /** 순위 자료 집계값(data/mileage/sls_rank_stats.csv). 받지 않았으면 null */
+  rank?: RankStats | null;
+  /** 순위 집계가 이 결과와 맞지 않아 버렸으면 true(화면에 검증 필요 표시) */
+  rankMismatch?: boolean;
+  /** 그 학기 그 분반의 교과목명(분반마다 주제가 다른 과목은 주제 포함). 모르면 null */
+  topic?: string | null;
+}
+
+/**
+ * 수강편람 '마일리지 순위 결과'를 과목·분반·학기 단위로 줄인 값. 학생 단위 행은 저장하지 않는다.
+ * 확정 = 순위 표의 '수강여부' 열이 Y.
+ */
+export interface RankStats {
+  /** 순위 표 행 수. 신청 인원과 같아야 정상 */
+  rankRows: number;
+  /** 수강여부 Y 인원 */
+  admittedCount: number;
+  /** 순위 집계 때 계산한 확정자 최저. 결과 CSV 값과 대조용(옛 행은 비어 있을 수 있음) */
+  cutoffMlg?: number | null;
+  /** 확정자 최저 마일리지와 같은 값을 쓴 인원(정원 초과 학기만) */
+  tiedAtCutoff: number | null;
+  /** 그중 확정된 인원 */
+  tiedAdmitted: number | null;
+  majorAdmitted: number;
+  /** 전공자(복수전공 포함) 확정자 최저. 전공·비전공 중 한 집단이라도 3명 미만이면 둘 다 null */
+  majorCutoffMlg: number | null;
+  otherAdmitted: number;
+  /** 비전공자 확정자 최저. 규칙은 위와 같음 */
+  otherCutoffMlg: number | null;
+  /** 순위 자료를 받은 날(YYYY-MM-DD) */
+  checkedOn: string;
 }
 
 export interface TermKey {

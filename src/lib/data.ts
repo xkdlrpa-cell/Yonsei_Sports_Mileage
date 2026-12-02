@@ -2,8 +2,8 @@ import "server-only";
 import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
-import { parseCatalogCsv, parseCoursesCsv, parseMileageCsv, parseSectionNames } from "./csv";
-import type { Course, MileageRecord } from "./types";
+import { attachExtras, latestOffered, rankStatsProblem, parseCatalogCsv, parseCoursesCsv, parseMileageCsv, parseRankStatsCsv, parseSectionNames, parseTermTopics } from "./csv";
+import type { Course, MileageRecord, SemesterCode } from "./types";
 
 export type DataSource = "supabase" | "collected-csv" | "sample-csv";
 
@@ -13,11 +13,16 @@ export interface Dataset {
   records: MileageRecord[];
   /** "학정번호-분반" → 분반 이름. 수집 데이터일 때만 채워진다 */
   sectionNames: Record<string, string>;
+  /** 순위 집계를 받은 가장 최근 날짜(YYYY-MM-DD). 없으면 null */
+  collectedOn: string | null;
+  /** 개설 목록의 가장 최근 학기와 그 학기 개설 학정번호. 개설 목록이 없으면 null */
+  offered: { syy: number; smtDivCd: SemesterCode; codes: string[] } | null;
 }
 
 const COLLECTED = {
   catalog: path.join(/* turbopackIgnore: true */ process.cwd(), "data", "catalog", "sls_sections.csv"),
   mileage: path.join(/* turbopackIgnore: true */ process.cwd(), "data", "mileage", "sls_mileage.csv"),
+  rank: path.join(/* turbopackIgnore: true */ process.cwd(), "data", "mileage", "sls_rank_stats.csv"),
 };
 
 async function exists(p: string): Promise<boolean> {
@@ -37,12 +42,20 @@ export async function pickSource(env: Record<string, string | undefined> = proce
 }
 
 async function loadCollected(): Promise<Dataset> {
-  const [catalog, mileage] = await Promise.all([readFile(COLLECTED.catalog, "utf-8"), readFile(COLLECTED.mileage, "utf-8")]);
+  const [catalog, mileage, rank] = await Promise.all([
+    readFile(COLLECTED.catalog, "utf-8"),
+    readFile(COLLECTED.mileage, "utf-8"),
+    (await exists(COLLECTED.rank)) ? readFile(COLLECTED.rank, "utf-8") : Promise.resolve(""),
+  ]);
+  const stats = rank ? parseRankStatsCsv(rank) : new Map();
+  const dates = [...stats.values()].map((s) => s.checkedOn).filter(Boolean).sort();
   return {
     source: "collected-csv",
     courses: parseCatalogCsv(catalog),
-    records: parseMileageCsv(mileage),
+    records: attachExtras(parseMileageCsv(mileage), stats, parseTermTopics(catalog)),
     sectionNames: parseSectionNames(catalog),
+    collectedOn: dates[dates.length - 1] ?? null,
+    offered: latestOffered(catalog),
   };
 }
 
@@ -52,7 +65,14 @@ async function loadCsv(): Promise<Dataset> {
     readFile(path.join(dir, "courses.csv"), "utf-8"),
     readFile(path.join(dir, "mileage.csv"), "utf-8"),
   ]);
-  return { source: "sample-csv", courses: parseCoursesCsv(courses), records: parseMileageCsv(mileage), sectionNames: {} };
+  return {
+    source: "sample-csv",
+    courses: parseCoursesCsv(courses),
+    records: parseMileageCsv(mileage),
+    sectionNames: {},
+    collectedOn: null,
+    offered: null,
+  };
 }
 
 const PAGE = 1000;
@@ -70,6 +90,16 @@ interface MileageRow {
   avg_mlg: number | null;
   max_mlg: number | null;
   cutoff_mlg: number | null;
+  topic: string | null;
+  rank_rows: number | null;
+  admitted_count: number | null;
+  tied_at_cutoff: number | null;
+  tied_admitted: number | null;
+  major_admitted: number | null;
+  major_cutoff_mlg: number | null;
+  other_admitted: number | null;
+  other_cutoff_mlg: number | null;
+  rank_checked_on: string | null;
 }
 
 async function loadSupabase(): Promise<Dataset> {
@@ -83,34 +113,60 @@ async function loadSupabase(): Promise<Dataset> {
   for (let from = 0; ; from += PAGE) {
     const m = await db
       .from("mileage_results")
-      .select("course,section,syy,smt_div_cd,capacity,applicants,major_quota,max_bid,min_mlg,avg_mlg,max_mlg,cutoff_mlg")
+      .select(
+        "course,section,syy,smt_div_cd,capacity,applicants,major_quota,max_bid,min_mlg,avg_mlg,max_mlg,cutoff_mlg,topic," +
+          "rank_rows,admitted_count,tied_at_cutoff,tied_admitted,major_admitted,major_cutoff_mlg,other_admitted,other_cutoff_mlg,rank_checked_on",
+      )
       .order("course")
       .order("section")
       .order("syy")
       .order("smt_div_cd")
       .range(from, from + PAGE - 1);
     if (m.error) throw new Error(`mileage_results 조회 실패: ${m.error.message}`);
-    mRows.push(...(m.data as MileageRow[]));
+    mRows.push(...(m.data as unknown as MileageRow[]));
     if (m.data.length < PAGE) break;
   }
   return {
     source: "supabase",
     sectionNames: {},
+    collectedOn: null,
+    offered: null,
     courses: c.data as Course[],
-    records: mRows.map((r) => ({
-      course: r.course,
-      section: r.section,
-      syy: r.syy,
-      smtDivCd: r.smt_div_cd,
-      capacity: r.capacity,
-      applicants: r.applicants,
-      majorQuota: r.major_quota,
-      maxBid: r.max_bid,
-      minMlg: r.min_mlg,
-      avgMlg: r.avg_mlg,
-      maxMlg: r.max_mlg,
-      cutoffMlg: r.cutoff_mlg,
-    })),
+    records: mRows.map((r) => {
+      const rank =
+        r.rank_rows === null || r.admitted_count === null
+          ? null
+          : {
+              rankRows: r.rank_rows,
+              admittedCount: r.admitted_count,
+              tiedAtCutoff: r.tied_at_cutoff,
+              tiedAdmitted: r.tied_admitted,
+              majorAdmitted: r.major_admitted ?? 0,
+              majorCutoffMlg: r.major_cutoff_mlg,
+              otherAdmitted: r.other_admitted ?? 0,
+              otherCutoffMlg: r.other_cutoff_mlg,
+              checkedOn: r.rank_checked_on ?? "",
+            };
+      // CSV 경로와 같은 규칙으로 검사하고, 어긋나면 그 행의 집계만 버리고 검증 필요로 표시한다
+      const bad = !!rank && (rankStatsProblem(rank) !== null || (r.cutoff_mlg === null) !== (rank.tiedAtCutoff === null));
+      return {
+        course: r.course,
+        section: r.section,
+        syy: r.syy,
+        smtDivCd: r.smt_div_cd,
+        capacity: r.capacity,
+        applicants: r.applicants,
+        majorQuota: r.major_quota,
+        maxBid: r.max_bid,
+        minMlg: r.min_mlg,
+        avgMlg: r.avg_mlg,
+        maxMlg: r.max_mlg,
+        cutoffMlg: r.cutoff_mlg,
+        topic: r.topic,
+        rank: bad ? null : rank,
+        rankMismatch: bad,
+      };
+    }),
   };
 }
 

@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { CsvError, parseCatalogCsv, parseCoursesCsv, parseMileageCsv, parseSectionNames } from "./csv";
-import { compareTerm, competitionRate, courseTrend, cutoffText, isOversubscribed, summarizeCourses, termLabel } from "./mileage";
-import type { MileageRecord } from "./types";
+import { attachExtras, CsvError, parseCatalogCsv, parseCoursesCsv, parseMileageCsv, parseRankStatsCsv, parseSectionNames, parseTermTopics } from "./csv";
+import { compareTerm, competitionRate, courseTrend, isOversubscribed, recordStatus, sameTopic, summarizeCourses, termLabel, termRange } from "./mileage";
+import type { MileageRecord, RankStats } from "./types";
 
 const rec = (o: Partial<MileageRecord>): MileageRecord => ({
   course: "EX1",
@@ -47,11 +47,52 @@ describe("경쟁률", () => {
   });
 });
 
-describe("커트라인 표시", () => {
-  it("값이 있으면 숫자, 미달이면 미달, 초과인데 없으면 –", () => {
-    expect(cutoffText({ applicants: 19, capacity: 10, cutoffMlg: 6 })).toBe("6");
-    expect(cutoffText({ applicants: 5, capacity: 10, cutoffMlg: null })).toBe("미달");
-    expect(cutoffText({ applicants: 19, capacity: 10, cutoffMlg: null })).toBe("–");
+describe("학기 상태(확정자 최저)", () => {
+  const rank = (o: Partial<RankStats> = {}): RankStats => ({
+    rankRows: 19, admittedCount: 10, tiedAtCutoff: 3, tiedAdmitted: 1, majorAdmitted: 10, majorCutoffMlg: 6,
+    otherAdmitted: 0, otherCutoffMlg: null, checkedOn: "2026-12-02", ...o,
+  });
+  it("정원 초과 + 값 있음 → 숫자, 동점 일부만 확정이면 동점 안내", () => {
+    const st = recordStatus({ applicants: 19, capacity: 10, cutoffMlg: 6, rank: rank() });
+    expect([st.kind, st.text, st.warning]).toEqual(["cutoff", "6", null]);
+    expect(st.tie).toBe("6 마일리지를 쓴 3명 중 1명만 확정");
+    expect(recordStatus({ applicants: 19, capacity: 10, cutoffMlg: 6, rank: rank({ tiedAdmitted: 3 }) }).tie).toBeNull();
+  });
+  it("정원 초과인데 값 없음 → 확인 필요", () => {
+    expect(recordStatus({ applicants: 19, capacity: 10, cutoffMlg: null }).text).toBe("확인 필요");
+  });
+  it("주제 비교는 띄어쓰기 무시", () => {
+    expect(sameTopic("UT세미나(스포츠팬경험의탐색과이해)", "UT세미나(스포츠 팬 경험의 탐색과 이해)")).toBe(true);
+    expect(sameTopic("UT세미나(가)", "UT세미나(나)")).toBe(false);
+  });
+  it("순위 표 인원이 신청 인원과 다르면 미확정 숫자를 빼고 표시", () => {
+    const st = recordStatus({ applicants: 6, capacity: 10, cutoffMlg: null, rank: rank({ rankRows: 5, admittedCount: 4, tiedAtCutoff: null, tiedAdmitted: null }) });
+    expect([st.text, st.warning !== null]).toEqual(["정원 미충족·미확정자 있음", true]);
+  });
+  it("정원 이하 → 정원 미충족, 확정 안 된 신청자가 있으면 따로 표시", () => {
+    expect(recordStatus({ applicants: 5, capacity: 10, cutoffMlg: null }).text).toBe("정원 미충족");
+    expect(recordStatus({ applicants: 10, capacity: 10, cutoffMlg: null }).kind).toBe("open");
+    const st = recordStatus({ applicants: 5, capacity: 10, cutoffMlg: null, rank: rank({ rankRows: 5, admittedCount: 4, tiedAtCutoff: null, tiedAdmitted: null }) });
+    expect([st.kind, st.text]).toEqual(["open-unconfirmed", "정원 미충족·미확정 1명"]);
+  });
+  it("정원 0·신청 0은 따로", () => {
+    expect(recordStatus({ applicants: 3, capacity: 0, cutoffMlg: null }).text).toBe("정원 없음");
+    expect(recordStatus({ applicants: 0, capacity: 10, cutoffMlg: null }).text).toBe("신청 없음");
+  });
+  it("확정 인원이 정원과 다르거나 순위 표 행 수가 신청 인원과 다르면 검증 필요", () => {
+    expect(recordStatus({ applicants: 19, capacity: 10, cutoffMlg: 6, rank: rank({ admittedCount: 9 }) }).warning).toMatch(/확정 9명/);
+    expect(recordStatus({ applicants: 19, capacity: 10, cutoffMlg: 6, rank: rank({ rankRows: 18 }) }).warning).toMatch(/순위 표 18명/);
+  });
+});
+
+describe("학기 범위", () => {
+  it("정규학기는 빠짐없이, 계절학기는 기록이 있을 때만", () => {
+    const t = termRange([
+      { syy: 2024, smtDivCd: "20" },
+      { syy: 2026, smtDivCd: "10" },
+      { syy: 2025, smtDivCd: "11" },
+    ]);
+    expect(t.map(termLabel)).toEqual(["2024 2학기", "2025 1학기", "2025 여름계절", "2025 2학기", "2026 1학기"]);
   });
 });
 
@@ -159,8 +200,53 @@ describe("개설 분반 목록 → 과목", () => {
     expect(recs.length).toBeGreaterThan(300);
     expect(recs.filter(isOversubscribed).every((r) => r.cutoffMlg !== null)).toBe(true);
   });
-  it("저장소의 실제 목록 CSV는 78과목", () => {
+  it("저장소의 실제 목록 CSV는 6개 학기(2024-1~2026-2), 83과목", () => {
     const text = readFileSync(path.join(__dirname, "../../data/catalog/sls_sections.csv"), "utf-8");
-    expect(parseCatalogCsv(text).length).toBe(78);
+    expect(parseCatalogCsv(text).length).toBe(83);
+    expect(new Set(text.trim().split("\n").slice(1).map((l) => l.split(",").slice(0, 2).join("-"))).size).toBe(6);
+  });
+  it("학기별 주제는 학기마다 따로 저장", () => {
+    const head = "syy,smtDivCd,course,section,lab,grade,type,credits,name,evaluation,delivery\n";
+    const t = parseTermTopics(head + "2025,20,SLS2002,01,00,2,전선,1,UT세미나(옛주제),P/NP,대면강의\n2026,20,SLS2002,01,00,2,전선,1,UT세미나(새주제),P/NP,대면강의\n");
+    expect([t["SLS2002-01-2025-20"], t["SLS2002-01-2026-20"]]).toEqual(["UT세미나(옛주제)", "UT세미나(새주제)"]);
+  });
+});
+
+describe("순위 집계 CSV", () => {
+  const head = "course,section,syy,smtDivCd,rankRows,admittedCount,tiedAtCutoff,tiedAdmitted,majorAdmitted,majorCutoffMlg,otherAdmitted,otherCutoffMlg,checkedOn\n";
+  it("읽고 마일리지 결과에 붙임", () => {
+    const stats = parseRankStatsCsv(head + "EX1,01,2025,10,50,40,3,1,37,5,3,7,2026-12-02\n");
+    const [r] = attachExtras([rec({ cutoffMlg: 5 })], stats, { "EX1-01-2025-10": "주제" });
+    expect([r.rank?.tiedAtCutoff, r.rank?.majorCutoffMlg, r.rank?.otherCutoffMlg, r.topic]).toEqual([3, 5, 7, "주제"]);
+  });
+  it("3명 미만 집단의 최저값, 합이 안 맞는 인원, 결과에 없는 학기, 동점 불일치는 거절", () => {
+    expect(() => parseRankStatsCsv(head + "EX1,01,2025,10,50,40,3,1,38,5,2,9,x\n")).toThrow(/3명 미만/);
+    // 한 집단만 공개해도 거절(빼 보기 방지)
+    expect(() => parseRankStatsCsv(head + "EX1,01,2025,10,50,40,3,1,38,5,2,,x\n".replace(",5,2,", ",5,2,"))).toThrow(/3명 미만/);
+    expect(() => parseRankStatsCsv(head + "EX1,01,2025,10,50,40,3,1,30,,2,,x\n")).toThrow(/전공\+비전공/);
+    expect(() => parseRankStatsCsv(head + "EX1,01,2025,10,50,40,3,4,38,,2,,x\n")).toThrow(/범위 밖/);
+    const stats = parseRankStatsCsv(head + "EX9,01,2025,10,50,40,3,1,38,,2,,x\n");
+    expect(() => attachExtras([rec({})], stats, {})).toThrow(/없는 과목/);
+    const s2 = parseRankStatsCsv(head + "EX1,01,2025,10,50,40,3,1,38,,2,,x\n");
+    const [bad] = attachExtras([rec({ cutoffMlg: null })], s2, {});
+    expect([bad.rank, bad.rankMismatch]).toEqual([null, true]);
+    expect(recordStatus(bad).warning).toMatch(/맞지 않음/);
+  });
+  it("저장소의 실제 순위 집계는 결과와 맞고, 정원 초과 학기마다 확정 인원이 정원과 같음", () => {
+    const dir = path.join(__dirname, "../../data");
+    const recs = attachExtras(
+      parseMileageCsv(readFileSync(path.join(dir, "mileage/sls_mileage.csv"), "utf-8")),
+      parseRankStatsCsv(readFileSync(path.join(dir, "mileage/sls_rank_stats.csv"), "utf-8")),
+      {},
+    );
+    expect(recs.every((r) => r.rank)).toBe(true);
+    expect(recs.filter((r) => r.rankMismatch)).toEqual([]);
+    // 정원 초과 141개 학기 중 139개는 확정 인원 = 정원. 아래 2개는 정원보다 많이 확정돼 화면에 검증 필요로 뜬다(2026-12-02 수집)
+    const over = recs.filter(isOversubscribed);
+    expect(over.length).toBeGreaterThan(140);
+    expect(over.filter((r) => r.rank!.admittedCount !== r.capacity).map((r) => `${r.course}-${r.section} ${r.syy}-${r.smtDivCd}`)).toEqual([
+      "SLS1116-01 2026-10",
+      "SLS4211-01 2026-10",
+    ]);
   });
 });

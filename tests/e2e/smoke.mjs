@@ -1,0 +1,79 @@
+// 화면 스모크 테스트(모바일 375px + PC). 개발 서버나 next start 를 먼저 띄운 뒤 실행한다.
+//   npm run dev  (다른 터미널)
+//   BASE_URL=http://localhost:3000 npm run test:e2e
+// 수집한 실제 CSV(data/catalog, data/mileage) 기준으로 확인한다.
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+
+const BASE = process.env.BASE_URL ?? "http://localhost:3000";
+const browser = await chromium.launch();
+let failed = 0;
+
+async function check(name, fn) {
+  try {
+    await fn();
+    console.log(`통과  ${name}`);
+  } catch (e) {
+    failed++;
+    console.log(`실패  ${name}\n      ${e.message.split("\n")[0]}`);
+  }
+}
+
+for (const [label, viewport] of [["모바일", { width: 375, height: 800 }], ["PC", { width: 1280, height: 900 }]]) {
+  const page = await (await browser.newContext({ viewport })).newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const list = label === "모바일" ? ".course-list li" : "table tbody tr";
+
+  await check(`${label}: 첫 화면 검색으로 목록이 줄어듦`, async () => {
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    const before = await page.locator(list).count();
+    await page.getByRole("searchbox").fill("UT세미나");
+    await page.waitForTimeout(200);
+    const after = await page.locator(list).count();
+    assert.ok(before > 50 && after >= 1 && after < 5, `검색 전 ${before}, 후 ${after}`);
+    await page.getByRole("searchbox").fill("SLS2002");
+    await page.waitForTimeout(200);
+    assert.equal(await page.locator(list).count(), 1);
+  });
+
+  await check(`${label}: 가로 스크롤 없음`, async () => {
+    for (const u of ["/", "/courses/SLS2002", "/about"]) {
+      await page.goto(BASE + u, { waitUntil: "networkidle" });
+      const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      assert.ok(over <= 0, `${u} 가로 넘침 ${over}px`);
+    }
+  });
+
+  await check(`${label}: 분반 선택에 주제가 보이고, 고르면 aria-current 가 바뀜`, async () => {
+    await page.goto(BASE + "/courses/SLS2002", { waitUntil: "networkidle" });
+    await page.locator(".section-details summary").click();
+    const links = page.locator(".section-link");
+    assert.ok((await links.count()) > 10);
+    assert.match(await links.first().innerText(), /UT세미나\(/);
+    await links.nth(1).click();
+    await page.waitForURL(/section=/);
+    await page.waitForLoadState("networkidle");
+    const sec = new URL(page.url()).searchParams.get("section");
+    assert.equal(await page.locator('.section-link[aria-current="page"] .sec-no').innerText(), `${sec}분반`);
+  });
+
+  await check(`${label}: 정원 미충족인데 미확정자가 있던 학기를 따로 표시(SLS4305 2026-2)`, async () => {
+    await page.goto(BASE + "/courses/SLS4305", { waitUntil: "networkidle" });
+    assert.match(await page.locator("main").innerText(), /정원 미충족·미확정 \d+명/);
+  });
+
+  await check(`${label}: 동점 갈림 안내(SLS2002-01 2026-2)`, async () => {
+    await page.goto(BASE + "/courses/SLS2002?section=01", { waitUntil: "networkidle" });
+    assert.match(await page.locator("main").innerText(), /6 마일리지를 쓴 \d+명 중 \d+명만 확정/);
+  });
+
+  await check(`${label}: 화면 오류 없음`, async () => assert.deepEqual(errors, []));
+}
+
+await browser.close();
+if (failed) {
+  console.log(`\n${failed}개 실패`);
+  process.exit(1);
+}
+console.log("\n모두 통과");

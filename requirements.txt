@@ -1,0 +1,2 @@
+# 수집 스크립트(scripts/collect) 실행에 필요한 파이썬 패키지
+requests>=2.31

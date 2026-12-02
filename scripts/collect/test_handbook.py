@@ -91,6 +91,27 @@ class AggregateRankTest(unittest.TestCase):
         self.assertIsNone(aggregate_rank(rows[:2], "5")["cutoffMlg"])  # 미달
         self.assertIsNone(aggregate_rank(rows, "2", applicants="2")["cutoffMlg"])  # cnt 기준 미달이면 커트라인 없음
 
+    def test_ties_and_major_split(self):
+        # 정원 4, 신청 7. 확정자 최저 6, 6을 쓴 사람 3명 중 1명만 확정. 전공 확정 3명, 비전공 1명
+        data = [("30", "Y", "Y(Y)"), ("20", "Y", "Y(N)"), ("10", "Y", "Y(Y)"), ("6", "Y", "N"), ("6", "", "Y(Y)"), ("6", "", "N"), ("1", "", "N")]
+        rows = [{"mlgRank": str(i), "mlgVal": v, "mlgAppcsPrcesDivNm": f, "mjsbjYn": m} for i, (v, f, m) in enumerate(data, 1)]
+        a = aggregate_rank(rows, "4", applicants="7")
+        self.assertEqual((a["cutoffMlg"], a["tiedAtCutoff"], a["tiedAdmitted"]), (6, 3, 1))
+        # 비전공 확정이 1명이라 둘 다 숨김(전공 최저만 남기면 전체 최저 6과 비교해 비전공 1명의 값이 드러남)
+        self.assertEqual((a["majorAdmitted"], a["majorCutoffMlg"], a["otherAdmitted"], a["otherCutoffMlg"]), (3, None, 1, None))
+        rows2 = rows + [{"mlgRank": "8", "mlgVal": "8", "mlgAppcsPrcesDivNm": "Y", "mjsbjYn": "N"}, {"mlgRank": "9", "mlgVal": "9", "mlgAppcsPrcesDivNm": "Y", "mjsbjYn": "N"}]
+        b = aggregate_rank(rows2, "6", applicants="9")
+        self.assertEqual((b["majorCutoffMlg"], b["otherCutoffMlg"]), (10, 6))
+
+    def test_admitted_count_includes_rows_without_value(self):
+        rows = [{"mlgRank": "1", "mlgVal": "", "mlgAppcsPrcesDivNm": "Y"}, {"mlgRank": "2", "mlgVal": "3", "mlgAppcsPrcesDivNm": "Y"}]
+        self.assertEqual(aggregate_rank(rows, "5", applicants="2")["admittedCount"], 2)
+
+    def test_undersubscribed_has_no_tie_or_split_min(self):
+        rows = [{"mlgRank": str(i), "mlgVal": "1", "mlgAppcsPrcesDivNm": "Y", "mjsbjYn": "Y(Y)"} for i in range(1, 5)]
+        a = aggregate_rank(rows, "10", applicants="4")
+        self.assertEqual((a["tiedAtCutoff"], a["tiedAdmitted"], a["majorAdmitted"], a["majorCutoffMlg"]), (None, None, 4, None))
+
     def test_small_status_hides_values(self):
         a = aggregate_rank([{"mlgRank": "1", "mlgVal": "29", "mlgAppcsPrcesDivNm": ""}], "5")
         self.assertEqual(a["status"]["(없음)"], {"count": 1, "minMlg": None, "maxMlg": None})
@@ -218,6 +239,16 @@ class SnippetTest(unittest.TestCase):
         js = 'aaa{constraint:{rowIndex:1,colIndex:10,rowSpan:1},configurator:function(az){az.text="마일"}}bbb'
         snippets = mileage_column_snippets(js, width=40)
         self.assertTrue(any("마일" in s for s in snippets))
+
+
+class RankStatsScriptTest(unittest.TestCase):
+    def test_row_keeps_only_aggregates(self):
+        import collect_rank_stats
+
+        rows = [{"mlgRank": "1", "mlgVal": "9", "mlgAppcsPrcesDivNm": "Y", "mjsbjYn": "N", "hy": "4", "remrk": "*"}]
+        out = collect_rank_stats.stats_row(("A", "01", "2026", "20"), aggregate_rank(rows, "1", "1"), "2026-12-02")
+        self.assertEqual(list(out), collect_rank_stats.FIELDS)
+        self.assertNotIn("9", [str(v) for k, v in out.items() if k not in ("rankRows", "admittedCount")])
 
 
 if __name__ == "__main__":

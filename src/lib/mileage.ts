@@ -65,8 +65,93 @@ export function summarizeCourses(records: MileageRecord[]): CourseSummary[] {
   return out.sort((a, b) => (b.latestRate ?? -1) - (a.latestRate ?? -1) || a.course.localeCompare(b.course));
 }
 
-/** 커트라인 표시값: 집계된 값이 있으면 그 숫자, 정원 미달이면 "미달", 정원 초과인데 집계가 없으면 "–" */
-export function cutoffText(r: Pick<MileageRecord, "applicants" | "capacity" | "cutoffMlg">): string {
-  if (r.cutoffMlg !== null) return String(r.cutoffMlg);
-  return isOversubscribed(r) ? "–" : "미달";
+export type StatusKind = "cutoff" | "open" | "open-unconfirmed" | "no-capacity" | "no-applicants" | "unknown";
+
+export interface RecordStatus {
+  kind: StatusKind;
+  /** 표에 넣을 짧은 글자: 숫자 또는 상태 이름 */
+  text: string;
+  /** 동점 안내. 확정자 최저와 같은 값을 쓴 사람 중 일부만 확정됐을 때 */
+  tie: string | null;
+  /** 자료끼리 맞지 않을 때의 경고(검증 필요) */
+  warning: string | null;
+}
+
+/**
+ * 한 학기 기록의 상태.
+ * - 정원 0 또는 없음: "정원 없음"(경쟁률·확정자 최저를 계산하지 않음)
+ * - 신청 0: "신청 없음"
+ * - 정원 초과 + 확정자 최저 있음: 그 숫자
+ * - 정원 초과인데 순위 집계 없음: "확인 필요"
+ * - 정원 이하: "정원 미충족". 순위 자료에서 확정되지 않은 신청자가 있으면 "정원 미충족·미확정 N명"
+ *   (마일리지와 다른 사유, 예를 들어 학점 초과나 시간 중복으로 빠졌을 수 있다)
+ */
+export function recordStatus(
+  r: Pick<MileageRecord, "applicants" | "capacity" | "cutoffMlg" | "rank" | "rankMismatch">,
+): RecordStatus {
+  const rank = r.rank ?? null;
+  const warnings: string[] = [];
+  if (r.rankMismatch) warnings.push("순위 집계와 마일리지 결과의 확정자 최저가 맞지 않음");
+  if (rank && rank.rankRows !== r.applicants) warnings.push(`순위 표 ${rank.rankRows}명과 신청 인원 ${r.applicants}명이 다름`);
+  if (!(r.capacity > 0)) {
+    return { kind: "no-capacity", text: "정원 없음", tie: null, warning: warnings[0] ?? null };
+  }
+  if (r.applicants === 0) return { kind: "no-applicants", text: "신청 없음", tie: null, warning: warnings[0] ?? null };
+  if (isOversubscribed(r)) {
+    if (rank && rank.admittedCount !== r.capacity) warnings.push(`확정 ${rank.admittedCount}명이 정원 ${r.capacity}명과 다름`);
+    if (r.cutoffMlg === null) return { kind: "unknown", text: "확인 필요", tie: null, warning: warnings[0] ?? null };
+    let tie: string | null = null;
+    if (rank && rank.tiedAtCutoff !== null && rank.tiedAdmitted !== null && rank.tiedAtCutoff > rank.tiedAdmitted) {
+      tie = `${r.cutoffMlg} 마일리지를 쓴 ${rank.tiedAtCutoff}명 중 ${rank.tiedAdmitted}명만 확정`;
+    }
+    return { kind: "cutoff", text: String(r.cutoffMlg), tie, warning: warnings[0] ?? null };
+  }
+  if (rank && rank.admittedCount < Math.min(rank.rankRows, r.applicants)) {
+    // 순위 표 인원과 신청 인원이 다르면 미확정 인원 수를 믿을 수 없어 숫자를 빼고 표시한다
+    const text = rank.rankRows === r.applicants ? `정원 미충족·미확정 ${r.applicants - rank.admittedCount}명` : "정원 미충족·미확정자 있음";
+    return { kind: "open-unconfirmed", text, tie: null, warning: warnings[0] ?? null };
+  }
+  return { kind: "open", text: "정원 미충족", tie: null, warning: warnings[0] ?? null };
+}
+
+/** 정규학기(1·2학기)를 first 부터 last 까지 빠짐없이 늘어놓는다. 계절학기 기록이 있으면 그 학기도 넣는다 */
+export function termRange(records: TermKey[]): TermKey[] {
+  if (!records.length) return [];
+  const sorted = [...records].sort(compareTerm);
+  const first = sorted[0];
+  const last = sorted[sorted.length - 1];
+  const out: TermKey[] = [];
+  for (let y = first.syy; y <= last.syy; y++) {
+    for (const smt of ["10", "11", "20", "21"] as SemesterCode[]) {
+      const t = { syy: y, smtDivCd: smt };
+      if (compareTerm(t, first) < 0 || compareTerm(t, last) > 0) continue;
+      const seasonal = smt === "11" || smt === "21";
+      if (seasonal && !records.some((r) => compareTerm(r, t) === 0)) continue;
+      out.push(t);
+    }
+  }
+  return out;
+}
+
+/** 주제 비교용: 띄어쓰기·대소문자 차이는 같은 주제로 본다 */
+export function sameTopic(a: string | null | undefined, b: string | null | undefined): boolean {
+  const norm = (t: string | null | undefined) => (t ?? "").replace(/\s+/g, "").toLowerCase();
+  return norm(a) === norm(b);
+}
+
+/** 차트 아래에 쓰는 짧은 상태 이름 */
+export function shortStatus(st: RecordStatus): string {
+  switch (st.kind) {
+    case "cutoff":
+      return st.text;
+    case "open":
+    case "open-unconfirmed":
+      return "미충족";
+    case "no-capacity":
+      return "정원 없음";
+    case "no-applicants":
+      return "신청 없음";
+    default:
+      return "확인 필요";
+  }
 }
