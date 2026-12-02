@@ -3,7 +3,8 @@ import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import { attachExtras, latestOffered, rankStatsProblem, parseCatalogCsv, parseCoursesCsv, parseMileageCsv, parseRankStatsCsv, parseSectionNames, parseTermTopics } from "./csv";
-import type { Course, MileageRecord, SemesterCode } from "./types";
+import { parseOfferings, parseRestrictionsCsv } from "./catalog";
+import type { Course, MileageRecord, Offering, SemesterCode } from "./types";
 
 export type DataSource = "supabase" | "collected-csv" | "sample-csv";
 
@@ -19,12 +20,15 @@ export interface Dataset {
   offered: { syy: number; smtDivCd: SemesterCode; codes: string[] } | null;
   /** 개설 목록에 있는 "학정번호-분반-연도-학기". 결과가 없을 때 미개설과 결과 없음을 가르는 데 쓴다. 모르면 null */
   offerings: string[] | null;
+  /** 개설 분반별 정보(학년, 폐강, 유의사항, 운동부 전용 등 제한). 개설 목록이 없으면 null */
+  catalog: Offering[] | null;
 }
 
 const COLLECTED = {
   catalog: path.join(/* turbopackIgnore: true */ process.cwd(), "data", "catalog", "sls_sections.csv"),
   mileage: path.join(/* turbopackIgnore: true */ process.cwd(), "data", "mileage", "sls_mileage.csv"),
   rank: path.join(/* turbopackIgnore: true */ process.cwd(), "data", "mileage", "sls_rank_stats.csv"),
+  restrictions: path.join(/* turbopackIgnore: true */ process.cwd(), "data", "catalog", "restrictions.csv"),
 };
 
 async function exists(p: string): Promise<boolean> {
@@ -44,10 +48,11 @@ export async function pickSource(env: Record<string, string | undefined> = proce
 }
 
 async function loadCollected(): Promise<Dataset> {
-  const [catalog, mileage, rank] = await Promise.all([
+  const [catalog, mileage, rank, restrictions] = await Promise.all([
     readFile(COLLECTED.catalog, "utf-8"),
     readFile(COLLECTED.mileage, "utf-8"),
     (await exists(COLLECTED.rank)) ? readFile(COLLECTED.rank, "utf-8") : Promise.resolve(""),
+    (await exists(COLLECTED.restrictions)) ? readFile(COLLECTED.restrictions, "utf-8") : Promise.resolve(""),
   ]);
   const stats = rank ? parseRankStatsCsv(rank) : new Map();
   const topics = parseTermTopics(catalog);
@@ -60,6 +65,7 @@ async function loadCollected(): Promise<Dataset> {
     sectionNames: parseSectionNames(catalog),
     collectedOn: dates[dates.length - 1] ?? null,
     offered: latestOffered(catalog),
+    catalog: parseOfferings(catalog, restrictions ? parseRestrictionsCsv(restrictions) : []),
   };
 }
 
@@ -77,6 +83,7 @@ async function loadCsv(): Promise<Dataset> {
     collectedOn: null,
     offered: null,
     offerings: null,
+    catalog: null,
   };
 }
 
@@ -138,6 +145,7 @@ async function loadSupabase(): Promise<Dataset> {
     collectedOn: null,
     offered: null,
     offerings: null,
+    catalog: null,
     courses: c.data as Course[],
     records: mRows.map((r) => {
       const rank =

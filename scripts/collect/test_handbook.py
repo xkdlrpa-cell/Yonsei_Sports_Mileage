@@ -287,5 +287,91 @@ class RankStatsScriptTest(unittest.TestCase):
         self.assertNotIn("9", [str(v) for k, v in out.items() if k not in ("rankRows", "admittedCount")])
 
 
+class RestrictionTest(unittest.TestCase):
+    def test_from_remark_only(self):
+        import build_catalog
+        base = {"course": "SLS1", "section": "01", "syy": "2026", "smtDivCd": "20"}
+        rows = [
+            {**base, "remark": "운동부 학생 대상"},
+            {**base, "section": "02", "remark": "체육교육학과, 스포츠응용산업학과 대상(타과 학부생 수강불가)"},
+            {**base, "section": "03", "remark": "사회혁신"},
+            {**base, "section": "04", "remark": ""},
+        ]
+        got = build_catalog.restriction_rows(rows)
+        self.assertEqual([(r["section"], r["kind"]) for r in got], [("01", "athlete"), ("02", "major-only")])
+        self.assertTrue(got[0]["source"].startswith("수강편람 기타유의사항 2026-2"))
+
+    def test_list_json_overrides_grid(self):
+        import build_catalog, json as _json
+        with tempfile.TemporaryDirectory() as d:
+            raw = Path(d)
+            (raw / "list-2026-2학기.json").write_text(_json.dumps({"ds": [
+                {"subjtnbCorsePrcts": "SLS1-01-00", "atntnMattrDesc": "운동부 학생 대상", "rmvlcYn": "0"},
+                {"subjtnbCorsePrcts": "SLS1-02-00", "atntnMattrDesc": None, "rmvlcYn": "1"},
+            ]}), encoding="utf-8")
+            got = build_catalog.list_fields(raw, "2026", "2학기")
+        self.assertEqual(got["SLS1-01-00"], {"remark": "운동부 학생 대상", "cancelled": ""})
+        self.assertEqual(got["SLS1-02-00"], {"remark": "", "cancelled": "Y"})
+
+
+class OnlyTermTest(unittest.TestCase):
+    def test_codes_and_done_only_with_results(self):
+        import collect_cutoffs
+        with tempfile.TemporaryDirectory() as d:
+            cat = Path(d) / "cat.csv"
+            cat.write_text("syy,smtDivCd,course,section,lab\n2026,10,SLS1,01,00\n2026,20,SLS2,01,00\n", encoding="utf-8")
+            self.assertEqual(collect_cutoffs.section_codes(cat, "2026-20"), ["SLS2-01-00"])
+            self.assertEqual(len(collect_cutoffs.section_codes(cat)), 2)
+            run = Path(d) / "run"; run.mkdir()
+            (run / "mileage_results.csv").write_text("course,section,syy,smtDivCd\nSLS2,01,2026,20\nSLS3,01,2025,20\n", encoding="utf-8")
+            self.assertEqual(collect_cutoffs.sections_with_results([run], "2026-20"), {"SLS2-01"})
+
+
+class UpdateTermTest(unittest.TestCase):
+    def test_default_term_by_month(self):
+        import update_term
+        from datetime import date
+        self.assertEqual(update_term.default_term(date(2027, 1, 26)), "2027-1")
+        self.assertEqual(update_term.default_term(date(2027, 9, 20)), "2027-2")
+
+    def test_steps(self):
+        import update_term
+        only = update_term.steps("2027-1", catalog_only=True)
+        self.assertEqual(len(only), 2)
+        self.assertEqual(only[0][-3:], ["2027", "1학기", "data/catalog/raw"])
+        full = update_term.steps("2027-2", catalog_only=False)
+        self.assertIn("--only-term", full[2]); self.assertEqual(full[2][-1], "2027-20")
+        self.assertEqual(full[3][-3:], ["since", "--since", "2027-20"])
+
+
+class BuildCatalogMergeTest(unittest.TestCase):
+    def test_cancelled_and_remark(self):
+        import build_catalog
+        base = ["1", "2026-1학기", "신촌", "교육과학대학 스포츠응용산업전공", "2", "전선", "학기", "SLS2124-01-00", "", "", "", "", "1", "레크리에이션실습"]
+        tail = ["(화2,3)", "(스포츠(다목적실3))", "", "대면강의", "절대평가", "N"]
+        r = build_catalog.parse_row(base + ["폐강", ""] + tail)
+        self.assertEqual((r["cancelled"], r["remark"]), ("Y", ""))
+        r2 = build_catalog.parse_row(base + ["", "교수"] + tail[:-1] + ["N", "타과 학부생 수강불가"])
+        self.assertEqual((r2["cancelled"], r2["remark"]), ("", "타과 학부생 수강불가"))
+
+    def test_keeps_other_terms(self):
+        import csv as _csv
+        import build_catalog
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "cat.csv"
+            with out.open("w", newline="", encoding="utf-8") as f:
+                w = _csv.DictWriter(f, fieldnames=build_catalog.FIELDS); w.writeheader()
+                base = dict.fromkeys(build_catalog.FIELDS, "")
+                w.writerow({**base, "syy": "2026", "smtDivCd": "10", "course": "SLS1101", "section": "01", "lab": "00"})
+                w.writerow({**base, "syy": "2026", "smtDivCd": "20", "course": "SLS9999", "section": "01", "lab": "00"})
+            raw = Path(d) / "raw"; raw.mkdir()
+            row = ["", "2026-2학기", "", "", "2", "전선", "SLS1102-01-00", "1", "배구", "절대평가", "대면강의"]
+            (raw / "rows-2026-2.txt").write_text("\t".join(row) + "\n", encoding="utf-8")
+            build_catalog.main(str(raw), str(out))
+            got = [(r["syy"], r["smtDivCd"], r["course"]) for r in _csv.DictReader(out.open(encoding="utf-8"))]
+        # 2026-1 은 남고, 2026-2 는 새로 받은 것으로 바뀐다
+        self.assertEqual(got, [("2026", "10", "SLS1101"), ("2026", "20", "SLS1102")])
+
+
 if __name__ == "__main__":
     unittest.main()

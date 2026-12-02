@@ -85,3 +85,30 @@ export interface TermKey {
   syy: number;
   smtDivCd: SemesterCode;
 }
+
+/** 수강 제한 종류. athlete: 운동부(체육특기자)만 수강, major-only: 특정 학과 학생만 수강 */
+export type RestrictionKind = "athlete" | "major-only";
+
+export interface Restriction {
+  kind: RestrictionKind;
+  /** 화면에 그대로 쓰는 짧은 설명 */
+  label: string;
+  /** 판단 근거(예: "수강편람 기타유의사항 2026-2") */
+  source: string;
+}
+
+/** 개설 목록(data/catalog/sls_sections.csv)의 분반 하나와 그 학기의 제한 정보 */
+export interface Offering {
+  course: string;
+  section: string;
+  syy: number;
+  smtDivCd: SemesterCode;
+  name: string;
+  /** 권장 학년. 모르면 null */
+  grade: number | null;
+  /** 수강편람 '폐강 여부'가 폐강 */
+  cancelled: boolean;
+  /** 수강편람 '기타유의사항' 원문 */
+  remark: string;
+  restrictions: Restriction[];
+}

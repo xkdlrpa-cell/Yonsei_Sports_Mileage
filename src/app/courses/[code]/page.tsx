@@ -17,7 +17,7 @@ const shortTerm = (t: TermKey) =>
 /** 차트에는 검증이 끝난 확정자 최저만 그린다(검증 필요·잠정 값은 표에서만) */
 const shownCutoff = (r: MileageRecord) => (recordStatus(r).kind === "cutoff" ? r.cutoffMlg : null);
 
-function TrendChart({ terms, rows, offered }: { terms: TermKey[]; rows: MileageRecord[]; offered: (t: TermKey) => boolean | null }) {
+function TrendChart({ terms, rows, missing }: { terms: TermKey[]; rows: MileageRecord[]; missing: (t: TermKey) => string }) {
   if (rows.length === 0) return <p className="muted">이 분반은 기록이 없습니다.</p>;
   if (terms.length < 2) return <p className="muted">추이를 그리려면 학기가 2개 이상 필요합니다.</p>;
   const at = terms.map((t) => rows.find((r) => compareTerm(r, t) === 0) ?? null);
@@ -74,8 +74,8 @@ function TrendChart({ terms, rows, offered }: { terms: TermKey[]; rows: MileageR
           </text>
           {!r && (
             <text x={x(i)} y={H - 4} fontSize="12" textAnchor="middle" fill="var(--muted)">
-              {/* 개설 목록에 있는데 결과가 없으면 미개설이 아니다(신청 없음·마일리지 미적용·미확인) */}
-              {offered(terms[i]) ? "결과 없음" : "미개설"}
+              {/* 개설 목록에 있는데 결과가 없으면 미개설이 아니다(폐강·마일리지 미적용·미확인) */}
+              {missing(terms[i])}
             </text>
           )}
           {r && shownCutoff(r) === null && (
@@ -138,8 +138,7 @@ export default async function CoursePage({
   const { code: raw } = await params;
   const code = raw.toUpperCase();
   const { section: wanted } = await searchParams;
-  const { courses, records, sectionNames, offerings } = await loadDataset();
-  const offeringSet = offerings ? new Set(offerings) : null;
+  const { courses, records, sectionNames, catalog } = await loadDataset();
   const course = courses.find((c) => c.code === code);
   const all = courseTrend(records, code);
   if (!course && all.length === 0) notFound();
@@ -164,6 +163,21 @@ export default async function CoursePage({
   const label = (s: SectionInfo) => (s.name && s.name !== course?.name ? s.name : "");
   const sectionName = sections.find((s) => s.section === section)?.name;
   const topics = new Set(rows.map((r) => (r.topic ?? "").replace(/\s+/g, "").toLowerCase()));
+  const offeringOf = (t: TermKey) =>
+    catalog?.find((o) => o.course === code && o.section === section && o.syy === t.syy && o.smtDivCd === t.smtDivCd);
+  const missing = (t: TermKey) => {
+    const o = offeringOf(t);
+    return o ? (o.cancelled ? "폐강" : "결과 없음") : "미개설";
+  };
+  // 이 분반의 가장 최근 개설 정보(제한·유의사항)
+  // 기록이 없는 과목이면 분반을 가리지 않고 가장 최근 개설 정보를 쓴다
+  const latestOffering = catalog
+    ?.filter((o) => o.course === code && (!section || o.section === section))
+    .sort((a, b) => compareTerm(a, b))
+    .pop();
+  const otherAthlete = catalog?.some(
+    (o) => o.course === code && o.section !== latestOffering?.section && o.restrictions.some((x) => x.kind === "athlete"),
+  );
   const hasSplit = rows.some((r) => r.rank && (r.rank.majorCutoffMlg !== null || r.rank.otherCutoffMlg !== null));
 
   return (
@@ -175,6 +189,24 @@ export default async function CoursePage({
         {code}{section && `-${section}`}
         {course && <> · {course.category}{course.kind !== "미분류" && ` · ${course.kind}`} · {course.evaluation} · {course.credits}학점</>}
       </p>
+
+      {latestOffering && (latestOffering.restrictions.length > 0 || latestOffering.remark) && (
+        <div className="note warn-note">
+          {latestOffering.restrictions.map((x) => (
+            <p key={x.label}>
+              <b>{x.kind === "athlete" ? "운동부 전용" : x.label}</b>
+              {x.kind === "athlete" && " · 일반 학생은 신청할 수 없습니다"} ({termLabel(latestOffering)}, 근거: {x.source})
+            </p>
+          ))}
+          {latestOffering.remark && !latestOffering.restrictions.length && (
+            <p>
+              수강편람 유의사항({termLabel(latestOffering)}): {latestOffering.remark}
+            </p>
+          )}
+        </div>
+      )}
+
+      {otherAthlete && <p className="note warn-note">이 과목에는 운동부 전용 분반이 따로 있습니다. 분반을 바꿔 보면 표시됩니다.</p>}
 
       {sections.length > 1 && section && <SectionPicker code={code} sections={sections} current={section} label={label} />}
 
@@ -207,7 +239,7 @@ export default async function CoursePage({
             <TrendChart
               terms={terms}
               rows={rows}
-              offered={(t) => (offeringSet ? offeringSet.has(`${code}-${section}-${t.syy}-${t.smtDivCd}`) : null)}
+              missing={missing}
             />
             <div className="legend">
               <span><i style={{ background: "var(--brand)" }} />평균(신청자 전체)</span>

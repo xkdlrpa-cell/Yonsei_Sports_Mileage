@@ -2,29 +2,15 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import type { TermRow } from "@/lib/browse";
+import { pickRows } from "@/lib/browse";
 import type { RecordStatus } from "@/lib/mileage";
+import type { SemesterCode } from "@/lib/types";
 
-export interface CourseRow {
-  code: string;
-  name: string;
-  category: string;
-  /** 최근 학기 대표 분반. 기록이 없으면 null */
-  section: string | null;
-  term: string | null;
-  capacity: number | null;
-  applicants: number | null;
-  rate: number | null;
-  status: RecordStatus | null;
-  avg: number | null;
-  avgChange: number | null;
-  /** 직전 개설 학기와 주제가 달라 평균 변화를 비교하지 않음 */
-  topicChanged: boolean;
-  /** 분반별 주제(검색 대상) */
-  topics: { section: string; name: string }[];
-  sections: number;
+export type CourseRow = TermRow & {
   /** 개설 목록의 가장 최근 학기에 열렸는지 */
   offeredNow: boolean;
-}
+};
 
 type Sort = "rate" | "cutoff" | "name";
 
@@ -40,8 +26,8 @@ function Change({ value }: { value: number | null }) {
   );
 }
 
-export function StatusText({ status }: { status: RecordStatus | null }) {
-  if (!status) return <span className="muted">기록 없음</span>;
+export function StatusText({ status, note }: { status: RecordStatus | null; note?: string | null }) {
+  if (!status) return <span className="muted">{note ?? "기록 없음"}</span>;
   return (
     <>
       {status.kind === "cutoff" ? <b>{status.text}</b> : <span className="muted">{status.text}</span>}
@@ -59,20 +45,49 @@ export function StatusText({ status }: { status: RecordStatus | null }) {
   );
 }
 
+function Limits({ r }: { r: CourseRow }) {
+  if (!r.athlete && !r.limits.length) return null;
+  return (
+    <div className="limits">
+      {r.athlete === "all" && <span className="tag limit">운동부 전용</span>}
+      {r.athlete === "some" && <span className="tag limit">운동부 전용 분반 있음</span>}
+      {r.limits.map((l) => (
+        <span key={l} className="tag limit">
+          {l}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 const cutoffValue = (r: CourseRow) => (r.status?.kind === "cutoff" ? Number(r.status.text) : -1);
 
-export default function CourseBrowser({ rows, offeredLabel }: { rows: CourseRow[]; offeredLabel: string | null }) {
+export default function CourseBrowser({
+  rows,
+  offeredLabel,
+  years,
+}: {
+  rows: CourseRow[];
+  offeredLabel: string | null;
+  years: number[];
+}) {
   const [q, setQ] = useState("");
   const [category, setCategory] = useState("전체");
+  const [year, setYear] = useState<number | null>(null);
+  const [smt, setSmt] = useState<SemesterCode | null>(null);
+  const [grade, setGrade] = useState<number | null>(null);
   const [overOnly, setOverOnly] = useState(false);
   const [nowOnly, setNowOnly] = useState(false);
+  const [withAthlete, setWithAthlete] = useState(false);
   const [sort, setSort] = useState<Sort>("rate");
   const categories = useMemo(() => ["전체", ...[...new Set(rows.map((r) => r.category))].sort()], [rows]);
+  const grades = useMemo(() => [...new Set(rows.map((r) => r.grade).filter((g): g is number => g !== null))].sort(), [rows]);
+  const picked = useMemo(() => pickRows(rows, { year, smtDivCd: smt }) as CourseRow[], [rows, year, smt]);
 
-  const shown = useMemo(() => {
+  const [shown, hiddenAthlete] = useMemo(() => {
     const norm = (t: string) => t.toLowerCase().replace(/\s+/g, "");
     const needle = norm(q.trim());
-    const list = rows
+    const list = picked
       .map((r) => {
         // 과목명·학정번호에 안 걸리고 분반 주제에만 걸리면, 그 분반으로 바로 가게 한다
         const direct = !needle || norm(r.name).includes(needle) || r.code.toLowerCase().includes(needle);
@@ -84,17 +99,21 @@ export default function CourseBrowser({ rows, offeredLabel }: { rows: CourseRow[
           ok &&
           (category === "전체" || r.category === category) &&
           (!overOnly || r.status?.kind === "cutoff" || r.status?.kind === "provisional" || r.status?.kind === "unknown") &&
-          (!nowOnly || r.offeredNow),
+          (!nowOnly || r.offeredNow) &&
+          (grade === null || r.grade === grade),
       );
+    // 다른 조건에 맞는 과목 중 운동부 전용이라 숨긴 수를 함께 센다
+    const visible = withAthlete ? list : list.filter(({ r }) => r.athlete !== "all");
     const byName = (a: CourseRow, b: CourseRow) => a.name.localeCompare(b.name, "ko");
-    return list.sort(({ r: a }, { r: b }) => {
+    const sorted = visible.sort(({ r: a }, { r: b }) => {
       // 기록 없는 과목은 항상 뒤로
       if (!!a.status !== !!b.status) return a.status ? -1 : 1;
       if (sort === "name") return byName(a, b);
       if (sort === "cutoff") return cutoffValue(b) - cutoffValue(a) || (b.rate ?? -1) - (a.rate ?? -1) || byName(a, b);
       return (b.rate ?? -1) - (a.rate ?? -1) || byName(a, b);
     });
-  }, [rows, q, category, overOnly, nowOnly, sort]);
+    return [sorted, list.length - visible.length] as const;
+  }, [picked, q, category, overOnly, nowOnly, grade, withAthlete, sort]);
 
   const href = (r: CourseRow, topic?: { section: string }) => {
     const sec = topic?.section ?? r.section;
@@ -124,6 +143,36 @@ export default function CourseBrowser({ rows, offeredLabel }: { rows: CourseRow[
           </select>
         </label>
         <label className="field">
+          <span className="sr-only">연도</span>
+          <select value={year ?? ""} onChange={(e) => setYear(e.target.value ? Number(e.target.value) : null)}>
+            <option value="">연도 전체</option>
+            {years.map((y) => (
+              <option key={y} value={y}>
+                {y}년
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span className="sr-only">학기</span>
+          <select value={smt ?? ""} onChange={(e) => setSmt((e.target.value || null) as SemesterCode | null)}>
+            <option value="">학기 전체</option>
+            <option value="10">1학기</option>
+            <option value="20">2학기</option>
+          </select>
+        </label>
+        <label className="field">
+          <span className="sr-only">학년</span>
+          <select value={grade ?? ""} onChange={(e) => setGrade(e.target.value ? Number(e.target.value) : null)}>
+            <option value="">학년 전체</option>
+            {grades.map((g) => (
+              <option key={g} value={g}>
+                {g}학년
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
           <span className="sr-only">정렬</span>
           <select value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
             <option value="rate">경쟁률 높은 순</option>
@@ -135,6 +184,10 @@ export default function CourseBrowser({ rows, offeredLabel }: { rows: CourseRow[
           <input type="checkbox" checked={overOnly} onChange={(e) => setOverOnly(e.target.checked)} />
           정원 초과만
         </label>
+        <label className="check">
+          <input type="checkbox" checked={withAthlete} onChange={(e) => setWithAthlete(e.target.checked)} />
+          운동부 전용 과목 포함
+        </label>
         {offeredLabel && (
           <label className="check">
             <input type="checkbox" checked={nowOnly} onChange={(e) => setNowOnly(e.target.checked)} />
@@ -143,7 +196,9 @@ export default function CourseBrowser({ rows, offeredLabel }: { rows: CourseRow[
         )}
       </form>
       <p className="muted count" aria-live="polite">
-        {shown.length}과목
+        {year === null && smt === null ? "과목마다 가장 최근 학기" : `${year ? `${year}년 ` : ""}${smt ? (smt === "10" ? "1학기" : "2학기") : ""}`.trim() + " 기준"} ·{" "}
+        {shown.length}개
+        {hiddenAthlete > 0 && ` · 운동부 전용 ${hiddenAthlete}개 숨김`}
       </p>
 
       <div className="card table-wrap desktop-only">
@@ -163,7 +218,7 @@ export default function CourseBrowser({ rows, offeredLabel }: { rows: CourseRow[
           </thead>
           <tbody>
             {shown.map(({ r, topic }) => (
-              <tr key={r.code}>
+              <tr key={r.key}>
                 <td className="name-cell">
                   <Link href={href(r, topic)}>{r.name}</Link>
                   {topic && <div className="small">{topic.section}분반 · {topic.name}</div>}
@@ -171,18 +226,20 @@ export default function CourseBrowser({ rows, offeredLabel }: { rows: CourseRow[
                     {r.code}
                     {r.section && (topic && topic.section !== r.section ? ` · 수치는 ${r.section}분반 기준` : `-${r.section}`)}
                     {r.sections > 1 && ` · 분반 ${r.sections}개`}
+                    {r.grade !== null && ` · ${r.grade}학년`}
                   </div>
                 </td>
-                <td>
+                <td className="tags-cell">
                   <span className="tag">{r.category}</span>
                   {r.offeredNow && offeredLabel && <span className="tag now">{offeredLabel} 개설</span>}
+                  <Limits r={r} />
                 </td>
                 <td>{r.term ?? "–"}</td>
                 <td className="num">{r.capacity ?? "–"}</td>
                 <td className="num">{r.applicants ?? "–"}</td>
                 <td className="num">{r.rate === null ? "–" : `${r.rate.toFixed(2)} : 1`}</td>
                 <td className="num status-cell">
-                  <StatusText status={r.status} />
+                  <StatusText status={r.status} note={r.note} />
                 </td>
                 <td className="num">{r.avg ?? "–"}</td>
                 <td className="num">
@@ -196,23 +253,25 @@ export default function CourseBrowser({ rows, offeredLabel }: { rows: CourseRow[
 
       <ul className="card course-list">
         {shown.map(({ r, topic }) => (
-          <li key={r.code}>
+          <li key={r.key}>
             <Link href={href(r, topic)} className="course-item">
               <div className="name">{r.name}</div>
               {topic && <div className="small">{topic.section}분반 · {topic.name}</div>}
               <div className="muted small">
                 {r.code}
                 {r.section && (topic && topic.section !== r.section ? ` · 수치는 ${r.section}분반 기준` : `-${r.section}`)} · {r.category}
+                {r.grade !== null && ` · ${r.grade}학년`}
                 {r.sections > 1 && ` · 분반 ${r.sections}개`}
                 {r.offeredNow && offeredLabel && ` · ${offeredLabel} 개설`}
               </div>
+              <Limits r={r} />
               <div className="meta">
                 {r.term && <span>{r.term}</span>}
                 <span>
                   경쟁률 <b>{r.rate === null ? "–" : `${r.rate.toFixed(2)}:1`}</b>
                 </span>
                 <span>
-                  확정자 최저 <StatusText status={r.status} />
+                  확정자 최저 <StatusText status={r.status} note={r.note} />
                 </span>
                 {r.status?.tie && <span className="tie-text">{r.status.tie}</span>}
                 {r.avg !== null && (
