@@ -35,16 +35,18 @@ function intRequired(v: string | undefined, field: string, line: number): number
   return n;
 }
 
-/** 수집 스크립트가 만든 마일리지 CSV를 읽는다. 잘못된 행이 있으면 어느 행인지 알려 주고 멈춘다 */
+/** 수집 스크립트(probe_handbook.py)가 만든 mileage_results.csv와 같은 열의 CSV를 읽는다. 잘못된 행이 있으면 어느 행인지 알려 주고 멈춘다 */
 export function parseMileageCsv(text: string): MileageRecord[] {
+  const seen = new Set<string>();
   return rows(text).map((r, i) => {
     const line = i + 2;
     const smt = r.smtDivCd as SemesterCode;
     if (!SEMESTERS.includes(smt)) throw new CsvError(`${line}행 smtDivCd: 알 수 없는 학기 코드 (${r.smtDivCd})`);
     if (!r.course) throw new CsvError(`${line}행 course: 값이 비어 있음`);
+    if (!r.section) throw new CsvError(`${line}행 section: 값이 비어 있음`);
     const rec: MileageRecord = {
       course: r.course.toUpperCase(),
-      section: r.section || "01",
+      section: r.section,
       syy: intRequired(r.syy, "syy", line),
       smtDivCd: smt,
       capacity: intRequired(r.capacity, "capacity", line),
@@ -55,6 +57,10 @@ export function parseMileageCsv(text: string): MileageRecord[] {
       avgMlg: intOrNull(r.avgMlg, "avgMlg", line),
       maxMlg: intOrNull(r.maxMlg, "maxMlg", line),
     };
+    if (rec.syy < 2000 || rec.syy > 2100) throw new CsvError(`${line}행 syy: 범위 밖 (${rec.syy})`);
+    const key = `${rec.course}-${rec.section}-${rec.syy}-${rec.smtDivCd}`;
+    if (seen.has(key)) throw new CsvError(`${line}행: 같은 과목·분반·학기가 중복됨 (${key})`);
+    seen.add(key);
     if (rec.minMlg !== null && rec.maxMlg !== null && rec.minMlg > rec.maxMlg) {
       throw new CsvError(`${line}행: minMlg(${rec.minMlg})가 maxMlg(${rec.maxMlg})보다 큼`);
     }

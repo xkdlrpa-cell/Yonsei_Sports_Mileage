@@ -10,8 +10,8 @@
 
 결과
   data/probe/<시각>/report.md        사람이 읽는 요약
-  data/probe/<시각>/mileage_results.csv  학기별 마일리지 결과(과목·분반 단위 집계값만)
-  data/probe/<시각>/raw/*.json       원본 응답(개인 순위 행은 저장하지 않음)
+  data/probe/<시각>/mileage_results.csv  학기별 마일리지 결과(과목·분반 단위 집계값만, 웹사이트 CSV와 같은 열)
+  data/probe/<시각>/raw/*.json       원본 응답(개인별 순위는 요청 자체를 하지 않음)
 data/ 아래는 .gitignore에 들어 있어 커밋되지 않는다.
 """
 
@@ -29,27 +29,51 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from handbook_client import (  # noqa: E402
     BASE_URL,
+    ENDPOINTS,
     SEMESTER_NAMES,
     CourseKey,
     HandbookClient,
+    Rejected,
     StopCollecting,
 )
 
 DEPT_KEYWORD = "스포츠응용"
-RESULT_FIELDS = [
-    "atnlcPercpCnt",
-    "cnt",
-    "mjrprPercpCnt",
-    "sy1PercpCnt",
-    "sy2PercpCnt",
-    "sy3PercpCnt",
-    "sy4PercpCnt",
-    "excstPosblYn",
-    "usePosblMaxMlgVal",
-    "minMlg",
-    "maxMlg",
-    "avgMlg",
-]
+# 웹사이트(data/*.csv)와 같은 열 이름 ← 수강편람 응답 필드
+CSV_FIELDS = {
+    "capacity": "atnlcPercpCnt",
+    "applicants": "cnt",
+    "majorQuota": "mjrprPercpCnt",
+    "maxBid": "usePosblMaxMlgVal",
+    "minMlg": "minMlg",
+    "avgMlg": "avgMlg",
+    "maxMlg": "maxMlg",
+}
+CSV_HEADER = ["course", "section", "syy", "smtDivCd", *CSV_FIELDS]
+
+
+def robots_blocks(text: str, paths: list[str]) -> list[str]:
+    """User-agent: * 묶음의 Disallow 규칙 중 우리가 부르는 경로에 걸리는 것을 돌려준다."""
+    blocked: list[str] = []
+    applies = False
+    for raw_line in text.splitlines():
+        line = raw_line.split("#", 1)[0].strip()
+        if ":" not in line:
+            continue
+        key, value = (x.strip() for x in line.split(":", 1))
+        key = key.lower()
+        if key == "user-agent":
+            applies = value == "*"
+        elif key == "disallow" and applies and value:
+            blocked += [f"{value} → {p}" for p in paths if p.startswith(value)]
+    return blocked
+
+
+def to_csv_row(course: CourseKey, syy: str, smt: str, row: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {"course": course.subjtnb, "section": course.section, "syy": syy, "smtDivCd": smt}
+    for ours, theirs in CSV_FIELDS.items():
+        v = row.get(theirs)
+        out[ours] = "" if v is None else v
+    return out
 
 
 def term_sequence(start_syy: int, start_smt: str, count: int) -> list[tuple[str, str]]:
@@ -63,17 +87,6 @@ def term_sequence(start_syy: int, start_smt: str, count: int) -> list[tuple[str,
         else:
             smt, syy = "20", syy - 1
     return out
-
-
-def summarize_rank_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    """개인 단위 순위 행은 저장하지 않고 집계만 남긴다."""
-    values = [int(r["mlgVal"]) for r in rows if str(r.get("mlgVal", "")).lstrip("-").isdigit()]
-    return {
-        "rows": len(rows),
-        "fields": sorted({k for r in rows for k in r.keys()}),
-        "mlgVal_min": min(values) if values else None,
-        "mlgVal_max": max(values) if values else None,
-    }
 
 
 PAGE_SCRIPT = "/ui/contents/sch/sles/slessy/slessy0180.clx.js"
@@ -99,7 +112,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="수강편람 '마일' 열과 과거 학기 조회 여부 탐색")
     ap.add_argument("--codes", nargs="*", default=[], help="학정번호-분반-실습 (예: SPO1001-01-00)")
     ap.add_argument("--sysinst", default=None, help="과정 구분 코드. 생략하면 학과 목록에서 읽은 값을 쓴다")
-    ap.add_argument("--terms-back", type=int, default=12, help="학과 목록을 확인할 정규학기 수(기본 12 = 6년)")
+    ap.add_argument("--terms-back", type=int, default=12, help="학과 목록을 거슬러 확인할 정규학기 수(기본 12 = 6년)")
     ap.add_argument("--max-mileage-terms", type=int, default=8, help="과목당 마일리지 결과를 받을 최대 학기 수")
     ap.add_argument("--delay", type=float, default=2.0, help="요청 간격(초)")
     ap.add_argument("--max-requests", type=int, default=100)
@@ -118,15 +131,20 @@ def main(argv: list[str] | None = None) -> int:
         notes.append(msg)
 
     try:
-        # 0. robots.txt (사람이 판단할 수 있게 상태만 기록)
+        # 0. robots.txt: 우리가 부를 경로가 금지돼 있으면 바로 멈춘다
         r = client.get(f"{BASE_URL}/robots.txt")
         ctype = r.headers.get("Content-Type", "")
-        is_robots = "text/plain" in ctype and "user-agent" in r.text.lower()
+        is_robots = r.status_code == 200 and "text/plain" in ctype
         findings["robots"] = {"status": r.status_code, "content_type": ctype, "looks_like_robots": is_robots}
         if is_robots:
-            (out_dir / "robots.txt").parent.mkdir(parents=True, exist_ok=True)
+            out_dir.mkdir(parents=True, exist_ok=True)
             (out_dir / "robots.txt").write_text(r.text, encoding="utf-8")
-            note("robots.txt 있음 → robots.txt 파일을 직접 읽고 판단할 것")
+            paths = [PAGE_SCRIPT, *ENDPOINTS.values(), "/com/lgin/SsoCtr/initExtPageWork.do"]
+            blocked = robots_blocks(r.text, paths)
+            findings["robots"]["blocked"] = blocked
+            if blocked:
+                raise StopCollecting(f"robots.txt가 금지한 경로가 있어 멈춤: {blocked}")
+            note("robots.txt 있음, 이 스크립트가 부르는 경로는 금지돼 있지 않음")
         else:
             note(f"robots.txt 없음(HTTP {r.status_code}, {ctype}) — 별도 금지 규칙 확인 안 됨")
 
@@ -147,34 +165,31 @@ def main(argv: list[str] | None = None) -> int:
         if not cur_syy.isdigit():
             raise StopCollecting("기본 학기를 읽지 못함")
 
-        # 2. 학기별 학과 목록에서 스포츠응용산업학과 찾기 (Q2: 과거 학기 구조 조회)
+        # 2. 학과 코드 찾기(현재 학기, 대학 수만큼 요청) → 같은 대학의 과거 학기 학과 목록 확인(Q2)
+        codes = [CourseKey.parse(c, args.sysinst or "H1") for c in args.codes]
         dept_by_term: list[dict[str, Any]] = []
         dept_hit: dict[str, Any] | None = None
-        for syy, smt in term_sequence(int(cur_syy), cur_smt, args.terms_back):
-            colleges = client.org_list("dsUnivCd", "s1", "%", syy, smt)
-            found = None
+        if codes:
+            note("--codes 가 있어 학과 탐색은 건너뜀(요청 절약)")
+        else:
+            colleges = client.org_list("dsUnivCd", "s1", "%", cur_syy, cur_smt)
             for col in colleges:
-                depts = client.org_list("dsFaclyCd", "s1", col["deptCd"], syy, smt)
+                depts = client.org_list("dsFaclyCd", "s1", col["deptCd"], cur_syy, cur_smt)
                 hit = next((d for d in depts if DEPT_KEYWORD in str(d.get("deptNm", ""))), None)
                 if hit:
-                    found = {"univCd": col["deptCd"], "univNm": col["deptNm"], **hit}
+                    dept_hit = {"univCd": col["deptCd"], "univNm": col["deptNm"], **hit}
                     break
-            dept_by_term.append({"term": f"{syy}-{smt}", "colleges": len(colleges), "dept": found})
-            note(f"  {syy}-{smt}: 대학 {len(colleges)}개, 학과 {'찾음 ' + str(found.get('deptCd')) if found else '못 찾음'}")
-            dept_hit = dept_hit or found
-            # 대학 순회는 요청이 많으므로, 학과를 찾은 뒤에는 해당 대학만 확인한다
-            if found:
-                break
+            note(f"  {cur_syy}-{cur_smt}: 대학 {len(colleges)}개 중 학과 {'찾음 ' + str(dept_hit) if dept_hit else '못 찾음'}")
+            if dept_hit:
+                for syy, smt in term_sequence(int(cur_syy), cur_smt, args.terms_back + 1)[1:]:
+                    depts = client.org_list("dsFaclyCd", "s1", dept_hit["univCd"], syy, smt)
+                    ok = any(DEPT_KEYWORD in str(d.get("deptNm", "")) for d in depts)
+                    dept_by_term.append({"term": f"{syy}-{smt}", "dept_listed": ok, "depts": len(depts)})
+                    note(f"  {syy}-{smt}: {dept_hit['univNm']} 학과 {len(depts)}개, 스포츠응용산업 {'있음' if ok else '없음'}")
+        findings["dept"] = dept_hit
         findings["dept_by_term"] = dept_by_term
-        if dept_hit:
-            for syy, smt in term_sequence(int(cur_syy), cur_smt, args.terms_back)[1:]:
-                depts = client.org_list("dsFaclyCd", "s1", dept_hit["univCd"], syy, smt)
-                ok = any(DEPT_KEYWORD in str(d.get("deptNm", "")) for d in depts)
-                dept_by_term.append({"term": f"{syy}-{smt}", "dept_listed": ok, "depts": len(depts)})
-                note(f"  {syy}-{smt}: {dept_hit['univNm']} 학과 {len(depts)}개, 스포츠응용산업 {'있음' if ok else '없음'}")
 
-        # 3. 과목 목록 평문 요청 (암호화 필요 여부 확인. 우회하지 않음)
-        codes = [CourseKey.parse(c, args.sysinst or "H1") for c in args.codes]
+        # 3. 과목 목록 평문 요청 1회 (암호화 필요 여부 확인. 거절되면 우회하지 않음)
         if dept_hit:
             try:
                 rows = client.course_search_plain(cur_syy, cur_smt, dept_hit["univCd"], dept_hit["deptCd"])
@@ -184,25 +199,25 @@ def main(argv: list[str] | None = None) -> int:
                 note(f"과목 목록 평문 조회 성공: {len(rows)}행")
                 mileage_like = [k for k in keys if "mlg" in k.lower()]
                 note(f"  행에 있는 마일리지 관련 필드: {mileage_like or '없음'}")
-                if not codes:
-                    seen: set[str] = set()
-                    for row in rows:
-                        key = CourseKey(
-                            row["subjtnb"], row["corseDvclsNo"], row["prctsCorseDvclsNo"], row.get("sysinstDivCd") or "H1"
-                        )
-                        if key.code not in seen:
-                            seen.add(key.code)
-                            codes.append(key)
-                    codes = codes[:3]
-            except StopCollecting as exc:
+                seen: set[str] = set()
+                for row in rows:
+                    sysinst = row.get("sysinstDivCd") or dept_hit.get("sysinstDivCd")
+                    if not sysinst:
+                        continue
+                    key = CourseKey(row["subjtnb"], row["corseDvclsNo"], row["prctsCorseDvclsNo"], sysinst)
+                    if key.code not in seen:
+                        seen.add(key.code)
+                        codes.append(key)
+                codes = codes[:3]
+            except Rejected as exc:  # HTTP 403·429·5xx는 Rejected가 아니므로 여기서 잡히지 않고 전체 중단
                 findings["course_search"] = {"ok": False, "error": str(exc)}
                 note(f"과목 목록 평문 조회 거절: {exc}")
                 note("  → 화면이 브라우저에서 암호화·토큰을 붙여야 받는 요청. 스크립트로 우회하지 않음")
 
         if not codes:
             note("확인할 학정번호가 없어 마일리지 단계를 건너뜀. --codes 로 2~3개 넣고 다시 실행할 것")
-        if args.sysinst is None and dept_hit and dept_hit.get("sysinstDivCd"):
-            codes = [CourseKey(c.subjtnb, c.section, c.lab, dept_hit["sysinstDivCd"]) for c in codes]
+        elif args.codes and args.sysinst is None:
+            note("경고: --sysinst 를 안 줘서 과정 구분 코드를 확인 안 된 기본값 H1 로 보냄. 결과가 비면 이 값부터 의심할 것")
 
         # 4. 과목별: 마일리지 데이터가 있는 학기 목록(Q2) → 학기별 결과(Q1)
         per_course: list[dict[str, Any]] = []
@@ -216,15 +231,10 @@ def main(argv: list[str] | None = None) -> int:
                 syy, smt = str(t.get("syy")), str(t.get("smtDivCd"))
                 res = client.mileage_result(course, syy, smt)
                 save_json(raw / f"mileage_result_{course.code}_{syy}-{smt}.json", res)
-                for row in res:
-                    flat = {"course": course.code, "syy": syy, "smtDivCd": smt, "term": f"{syy} {SEMESTER_NAMES.get(smt, smt)}"}
-                    flat.update({k: row.get(k) for k in RESULT_FIELDS})
-                    mileage_rows.append(flat)
-                entry["results"].append({"term": f"{syy}-{smt}", "rows": len(res), "fields": sorted({k for r in res for k in r})})
-            if terms:
-                syy, smt = str(terms[0].get("syy")), str(terms[0].get("smtDivCd"))
-                entry["rank_summary_latest"] = summarize_rank_rows(client.mileage_rank(course, syy, smt))
+                mileage_rows.extend(to_csv_row(course, syy, smt, row) for row in res)
+                entry["results"].append({"term": f"{syy} {SEMESTER_NAMES.get(smt, smt)}", "rows": len(res), "fields": sorted({k for r in res for k in r})})
             per_course.append(entry)
+        # 개인별 순위(findMlgRankResltList)는 학생 단위 기록이라 요청하지 않는다
         findings["courses"] = per_course
 
     except StopCollecting as exc:
@@ -237,7 +247,7 @@ def main(argv: list[str] | None = None) -> int:
     save_json(out_dir / "findings.json", findings)
     if mileage_rows:
         with (out_dir / "mileage_results.csv").open("w", newline="", encoding="utf-8-sig") as f:
-            w = csv.DictWriter(f, fieldnames=["course", "syy", "smtDivCd", "term", *RESULT_FIELDS])
+            w = csv.DictWriter(f, fieldnames=CSV_HEADER)
             w.writeheader()
             w.writerows(mileage_rows)
     out_dir.mkdir(parents=True, exist_ok=True)

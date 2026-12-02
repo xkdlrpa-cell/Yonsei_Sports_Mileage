@@ -6,8 +6,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from handbook_client import CourseKey, StopCollecting, build_form, check_response  # noqa: E402
-from probe_handbook import mileage_column_snippets, summarize_rank_rows, term_sequence  # noqa: E402
+import tempfile
+from unittest import mock
+
+import probe_handbook  # noqa: E402
+from handbook_client import CourseKey, HandbookClient, Rejected, StopCollecting, build_form, check_response  # noqa: E402
+from probe_handbook import mileage_column_snippets, robots_blocks, term_sequence, to_csv_row  # noqa: E402
 
 
 class BuildFormTest(unittest.TestCase):
@@ -54,12 +58,77 @@ class TermSequenceTest(unittest.TestCase):
         self.assertEqual(term_sequence(2026, "11", 1), [("2026", "10")])
 
 
-class RankSummaryTest(unittest.TestCase):
-    def test_only_aggregates(self):
-        rows = [{"mlgRank": "1", "mlgVal": "36", "hy": "3"}, {"mlgRank": "2", "mlgVal": "20", "hy": "2"}]
-        s = summarize_rank_rows(rows)
-        self.assertEqual((s["rows"], s["mlgVal_min"], s["mlgVal_max"]), (2, 20, 36))
-        self.assertNotIn("36", str(s["fields"]))
+class RobotsTest(unittest.TestCase):
+    def test_blocks_only_star_rules_that_match(self):
+        txt = "User-agent: Googlebot\nDisallow: /\n\nUser-agent: *\nDisallow: /sch/\nDisallow:\n"
+        self.assertEqual(robots_blocks(txt, ["/sch/a.do", "/ui/x.js"]), ["/sch/ → /sch/a.do"])
+
+    def test_empty_disallow_allows_all(self):
+        self.assertEqual(robots_blocks("User-agent: *\nDisallow:\n", ["/sch/a.do"]), [])
+
+
+class CsvRowTest(unittest.TestCase):
+    def test_matches_site_columns(self):
+        row = to_csv_row(CourseKey.parse("SPO1-01-00"), "2026", "20", {"atnlcPercpCnt": 40, "cnt": 55, "minMlg": None})
+        self.assertEqual(
+            list(row), ["course", "section", "syy", "smtDivCd", "capacity", "applicants", "majorQuota", "maxBid", "minMlg", "avgMlg", "maxMlg"]
+        )
+        self.assertEqual((row["course"], row["section"], row["capacity"], row["minMlg"]), ("SPO1", "01", 40, ""))
+
+
+class _Resp:
+    def __init__(self, status=200, payload=None, text="", ctype="text/html"):
+        self.status_code, self._payload, self.text, self.headers = status, payload, text, {"Content-Type": ctype}
+
+    def json(self):
+        if self._payload is None:
+            raise ValueError("no json")
+        return self._payload
+
+
+class ControlFlowTest(unittest.TestCase):
+    """HTTP 429 같은 상태 오류는 어떤 단계에서도 잡히지 않고 전체를 멈춰야 한다."""
+
+    def _run(self, post_impl, argv):
+        session = mock.Mock()
+        session.get.return_value = _Resp(404, text="<html>")
+        session.post.side_effect = post_impl
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(HandbookClient, "_http", return_value=session), \
+                mock.patch("time.sleep"):
+            probe_handbook.main([*argv, "--out", d, "--delay", "0"])
+        return [c.args[0].rsplit("/", 1)[-1] for c in session.post.call_args_list]
+
+    def test_429_on_course_search_stops_everything(self):
+        def post(url, data, timeout):
+            if url.endswith("findSlesYySmtScheList.do"):
+                return _Resp(payload={"dmSyySmt": {"syy": "2026", "smtDivCd": "20"}})
+            if url.endswith("findSchSlesHandbList.do"):
+                name = data["@d1#dsNm"]
+                if name == "dsUnivCd":
+                    return _Resp(payload={name: [{"deptCd": "U1", "deptNm": "교육과학대학"}]})
+                return _Resp(payload={name: [{"deptCd": "D1", "deptNm": "스포츠응용산업학과", "sysinstDivCd": "H1"}]})
+            if url.endswith("findAtnlcHandbList.do"):
+                return _Resp(429)
+            raise AssertionError(f"멈췄어야 하는데 요청함: {url}")
+
+        called = self._run(post, ["--terms-back", "1"])
+        self.assertEqual(called[-1], "findAtnlcHandbList.do")
+
+    def test_rejected_course_search_continues_with_codes_and_no_rank_call(self):
+        def post(url, data, timeout):
+            if url.endswith("findSlesYySmtScheList.do"):
+                return _Resp(payload={"dmSyySmt": {"syy": "2026", "smtDivCd": "20"}})
+            if url.endswith("findMlgSyySmtDivCdList.do"):
+                return _Resp(payload={"dsSyySmtDivCd": [{"syy": "2026", "smtDivCd": "10"}]})
+            if url.endswith("findMlgAppcsResltList.do"):
+                return _Resp(payload={"dsSles251": [{"atnlcPercpCnt": 40, "cnt": 50}]})
+            raise AssertionError(f"예상 밖 요청: {url}")
+
+        called = self._run(post, ["--codes", "SPO1-01-00", "--sysinst", "H1"])
+        self.assertEqual(called, ["findSlesYySmtScheList.do", "findMlgSyySmtDivCdList.do", "findMlgAppcsResltList.do"])
+
+    def test_rejected_is_a_stop(self):
+        self.assertTrue(issubclass(Rejected, StopCollecting))
 
 
 class SnippetTest(unittest.TestCase):

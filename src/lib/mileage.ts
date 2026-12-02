@@ -35,7 +35,8 @@ export interface CourseSummary {
   latest: MileageRecord;
   latestRate: number | null;
   terms: number;
-  /** 최근 학기 평균 마일리지 - 그 직전 학기 평균 마일리지 (같은 분반, 둘 다 있을 때만) */
+  /** 최근 학기 평균 마일리지 - 같은 분반이 직전에 열린 학기의 평균 마일리지 (둘 다 있을 때만).
+   *  직전 개설 학기는 바로 앞 학기가 아닐 수 있다(1학기만 열리는 과목은 1년 전). */
   avgChange: number | null;
 }
 

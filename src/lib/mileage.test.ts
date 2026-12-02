@@ -81,6 +81,11 @@ describe("CSV 검증", () => {
     expect(() => parseMileageCsv(header + "EX1,01,2025,10,-1,30,,,,,\n")).toThrow(CsvError);
     expect(() => parseMileageCsv(header + "EX1,01,2025,10,abc,30,,,,,\n")).toThrow(/정수가 아님/);
   });
+  it("빈 분반·범위 밖 연도·중복 거절", () => {
+    expect(() => parseMileageCsv(header + "EX1,,2025,10,40,30,,,,,\n")).toThrow(/section/);
+    expect(() => parseMileageCsv(header + "EX1,01,1999,10,40,30,,,,,\n")).toThrow(/syy/);
+    expect(() => parseMileageCsv(header + "EX1,01,2025,10,40,30,,,,,\nEX1,01,2025,10,40,31,,,,,\n")).toThrow(/3행: 같은/);
+  });
   it("min > max 거절", () => {
     expect(() => parseMileageCsv(header + "EX1,01,2025,10,40,30,,,30,20,10\n")).toThrow(/minMlg/);
   });

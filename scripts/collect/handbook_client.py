@@ -30,14 +30,19 @@ ENDPOINTS = {
     "course_search": "/sch/sles/SlessyCtr/findAtnlcHandbList.do",
     "mileage_terms": "/sch/sles/SlessyCtr/findMlgSyySmtDivCdList.do",
     "mileage_result": "/sch/sles/SlessyCtr/findMlgAppcsResltList.do",
-    "mileage_rank": "/sch/sles/SlessyCtr/findMlgRankResltList.do",
 }
 
 SEMESTER_NAMES = {"10": "1학기", "11": "여름계절", "20": "2학기", "21": "겨울계절"}
 
 
 class StopCollecting(Exception):
-    """더 진행하지 말아야 할 때 던진다. 재시도하지 않는다."""
+    """더 진행하지 말아야 할 때 던진다. 재시도하지 않는다. 이 예외를 잡고 계속 진행하면 안 된다."""
+
+
+class Rejected(StopCollecting):
+    """서버가 HTTP 200으로 '요청 형식 거절'(success:false, JSON 아님)을 돌려준 경우.
+    이것만은 호출한 쪽이 '이 조회는 안 됨'으로 기록하고 다음 단계로 넘어갈 수 있다.
+    HTTP 403·429·5xx나 요청 상한 초과는 Rejected가 아니며 전체 실행을 멈춘다."""
 
 
 def build_form(fields: dict[str, Any], name: str = "dmCond", kind: str = "dm") -> dict[str, str]:
@@ -54,10 +59,10 @@ def build_form(fields: dict[str, Any], name: str = "dmCond", kind: str = "dm") -
 def check_response(payload: Any) -> dict[str, Any]:
     """응답이 성공인지 확인한다. 실패면 메시지를 담아 StopCollecting을 던진다."""
     if not isinstance(payload, dict):
-        raise StopCollecting(f"JSON 객체가 아닌 응답: {type(payload).__name__}")
+        raise Rejected(f"JSON 객체가 아닌 응답: {type(payload).__name__}")
     meta = payload.get("_METADATA_") or {}
     if meta.get("success") is False:
-        raise StopCollecting(f"서버가 거절함: {meta.get('msg') or meta}")
+        raise Rejected(f"서버가 거절함: {meta.get('msg') or meta}")
     return payload
 
 
@@ -78,10 +83,8 @@ class HandbookClient:
             s = requests.Session()
             s.headers.update(
                 {
-                    "User-Agent": (
-                        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-                        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
-                    ),
+                    # 브라우저로 위장하지 않고 학생 개인 프로젝트 스크립트임을 밝힌다
+                    "User-Agent": "yonsei-sports-mileage-probe/0.1 (student project; python-requests)",
                     "Referer": SOURCE_PAGE,
                     "Accept-Language": "ko-KR,ko;q=0.9",
                 }
@@ -121,10 +124,10 @@ class HandbookClient:
         try:
             payload = res.json()
         except ValueError as exc:
-            raise StopCollecting(f"POST {endpoint_key}: JSON이 아닌 응답(앞부분: {res.text[:120]!r})") from exc
+            raise Rejected(f"POST {endpoint_key}: JSON이 아닌 응답(앞부분: {res.text[:120]!r})") from exc
         try:
             return check_response(payload)
-        except StopCollecting as exc:
+        except Rejected as exc:
             entry["error"] = str(exc)
             raise
 
@@ -207,26 +210,11 @@ class HandbookClient:
         )
         return list(data.get("dsSles251") or [])
 
-    def mileage_rank(self, course: "CourseKey", syy: str, smt: str) -> list[dict[str, Any]]:
-        data = self.post(
-            "mileage_rank",
-            {
-                "sysinstDivCd": course.sysinst,
-                "syy": syy,
-                "smtDivCd": smt,
-                "stuno": "",
-                "subjtnb": course.subjtnb,
-                "appcsSchdlCd": "",
-                "corseDvclsNo": course.section,
-                "prctsCorseDvclsNo": course.lab,
-            },
-        )
-        return list(data.get("dsSles440") or [])
-
 
 @dataclass(frozen=True)
 class CourseKey:
-    """학정번호-분반-실습 한 개. 예: 'SPO2101-01-00' (sysinst 기본값 H1은 서울 학부 가정)."""
+    """학정번호-분반-실습 한 개. 예: 'SPO2101-01-00'.
+    sysinst(과정 구분 코드)는 학과 목록·과목 행에서 읽은 값을 쓴다. 'H1'은 확인 안 된 기본값이다."""
 
     subjtnb: str
     section: str

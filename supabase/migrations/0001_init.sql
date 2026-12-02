@@ -36,7 +36,8 @@ create table public.audit_log (
   row_key jsonb,
   old_row jsonb,
   new_row jsonb,
-  actor text default current_user,
+  -- security definer 함수 안에서 current_user 는 함수 소유자가 되므로, 요청자의 JWT 역할을 남긴다
+  actor text default coalesce(nullif(current_setting('request.jwt.claim.role', true), ''), session_user),
   at timestamptz not null default now()
 );
 

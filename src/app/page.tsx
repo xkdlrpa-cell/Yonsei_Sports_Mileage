@@ -18,7 +18,7 @@ export default async function Home() {
   return (
     <>
       <h1>전공 과목 마일리지</h1>
-      <p className="lead">최근 학기 경쟁률이 높은 순서입니다. 과목을 누르면 학기별 추이를 볼 수 있습니다.</p>
+      <p className="lead">과목마다 가장 최근에 열린 학기의 경쟁률이 높은 순서입니다. 과목을 누르면 학기별 추이를 볼 수 있습니다.</p>
 
       <div className="card table-wrap desktop-only">
         <table>
@@ -31,7 +31,7 @@ export default async function Home() {
               <th className="num">신청</th>
               <th className="num">경쟁률</th>
               <th className="num">평균 마일리지</th>
-              <th className="num">직전 대비</th>
+              <th className="num">직전 개설 대비</th>
             </tr>
           </thead>
           <tbody>

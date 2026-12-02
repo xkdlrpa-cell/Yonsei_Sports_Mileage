@@ -27,22 +27,47 @@ async function loadCsv(): Promise<Dataset> {
   return { source: "sample-csv", courses: parseCoursesCsv(courses), records: parseMileageCsv(mileage) };
 }
 
+const PAGE = 1000;
+
+interface MileageRow {
+  course: string;
+  section: string;
+  syy: number;
+  smt_div_cd: MileageRecord["smtDivCd"];
+  capacity: number;
+  applicants: number;
+  major_quota: number | null;
+  max_bid: number | null;
+  min_mlg: number | null;
+  avg_mlg: number | null;
+  max_mlg: number | null;
+}
+
 async function loadSupabase(): Promise<Dataset> {
   const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
     auth: { persistSession: false },
   });
-  const [c, m] = await Promise.all([
-    db.from("courses").select("code,name,category,kind,evaluation,credits"),
-    db
-      .from("mileage_results")
-      .select("course,section,syy,smt_div_cd,capacity,applicants,major_quota,max_bid,min_mlg,avg_mlg,max_mlg"),
-  ]);
+  const c = await db.from("courses").select("code,name,category,kind,evaluation,credits").range(0, 999);
   if (c.error) throw new Error(`courses 조회 실패: ${c.error.message}`);
-  if (m.error) throw new Error(`mileage_results 조회 실패: ${m.error.message}`);
+  // Supabase는 한 번에 최대 1000행만 주므로 끝까지 나눠 받는다
+  const mRows: MileageRow[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const m = await db
+      .from("mileage_results")
+      .select("course,section,syy,smt_div_cd,capacity,applicants,major_quota,max_bid,min_mlg,avg_mlg,max_mlg")
+      .order("course")
+      .order("section")
+      .order("syy")
+      .order("smt_div_cd")
+      .range(from, from + PAGE - 1);
+    if (m.error) throw new Error(`mileage_results 조회 실패: ${m.error.message}`);
+    mRows.push(...(m.data as MileageRow[]));
+    if (m.data.length < PAGE) break;
+  }
   return {
     source: "supabase",
     courses: c.data as Course[],
-    records: m.data.map((r) => ({
+    records: mRows.map((r) => ({
       course: r.course,
       section: r.section,
       syy: r.syy,

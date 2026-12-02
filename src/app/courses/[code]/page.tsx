@@ -3,7 +3,7 @@ export const revalidate = 3600;
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { loadDataset } from "@/lib/data";
-import { competitionRate, courseTrend, termLabel } from "@/lib/mileage";
+import { competitionRate, courseTrend, summarizeCourses, termLabel } from "@/lib/mileage";
 import type { MileageRecord } from "@/lib/types";
 
 function TrendChart({ rows }: { rows: MileageRecord[] }) {
@@ -45,7 +45,8 @@ export default async function CoursePage({ params }: { params: Promise<{ code: s
   const all = courseTrend(records, code.toUpperCase());
   if (!course && all.length === 0) notFound();
   const sections = [...new Set(all.map((r) => r.section))];
-  const section = sections[0];
+  // 목록 화면과 같은 대표 분반(최근 학기에서 경쟁률이 가장 높은 분반)을 보여 준다
+  const section = summarizeCourses(all)[0]?.latest.section ?? sections[0];
   const rows = courseTrend(records, code.toUpperCase(), section);
   const last = rows[rows.length - 1];
 
