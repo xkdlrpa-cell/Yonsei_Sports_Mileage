@@ -251,6 +251,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--sysinst", default=None, help="과정 구분 코드. 생략하면 학과 목록에서 읽은 값을 쓴다")
     ap.add_argument("--terms-back", type=int, default=12, help="학과 목록을 거슬러 확인할 정규학기 수(기본 12 = 6년)")
     ap.add_argument("--max-mileage-terms", type=int, default=8, help="과목당 마일리지 결과를 받을 최대 학기 수")
+    ap.add_argument("--only-term", default="", help="이 학기 결과만 받는다(예: 2027-10). 정기 수집에서 이미 받은 학기를 다시 조회하지 않게")
     ap.add_argument("--delay", type=float, default=2.0, help="요청 간격(초)")
     ap.add_argument("--max-requests", type=int, default=100)
     ap.add_argument("--with-rank", action="store_true", help="학생별 순위를 받아 커트라인 집계값만 남긴다(원본 행은 저장 안 함)")
@@ -368,6 +369,8 @@ def main(argv: list[str] | None = None) -> int:
             labels = [f"{t.get('syy')}-{t.get('smtDivCd')}" for t in terms]
             note(f"{course.code}: 마일리지 결과가 있는 학기 {len(terms)}개 {labels}")
             entry: dict[str, Any] = {"code": course.code, "sysinst": course.sysinst, "terms": labels, "results": []}
+            if args.only_term:
+                terms = [t for t in terms if f"{t.get('syy')}-{t.get('smtDivCd')}" == args.only_term]
             for t in terms[: args.max_mileage_terms]:
                 syy, smt = str(t.get("syy")), str(t.get("smtDivCd"))
                 res = client.mileage_result(course, syy, smt)

@@ -29,22 +29,25 @@ for (const [label, viewport] of [["모바일", { width: 375, height: 800 }], ["P
   await check(`${label}: 첫 화면 검색으로 목록이 줄어듦`, async () => {
     await page.goto(BASE + "/", { waitUntil: "networkidle" });
     const before = await page.locator(list).count();
-    await page.getByRole("searchbox").fill("UT세미나");
+    await page.getByRole("searchbox").fill("수영");
     await page.waitForTimeout(200);
     const after = await page.locator(list).count();
     assert.ok(before > 50 && after >= 1 && after < 5, `검색 전 ${before}, 후 ${after}`);
-    await page.getByRole("searchbox").fill("SLS2002");
+    await page.getByRole("searchbox").fill("SLS4305");
     await page.waitForTimeout(200);
     assert.equal(await page.locator(list).count(), 1);
   });
 
-  await check(`${label}: UT세미나 주제로 검색하면 그 분반으로 바로 감`, async () => {
+  await check(`${label}: UT세미나는 분반 주제가 목록에 한 줄씩 보이고, 그 분반으로 바로 감`, async () => {
     await page.goto(BASE + "/", { waitUntil: "networkidle" });
     await page.getByRole("searchbox").fill("프로야구분석");
     await page.waitForTimeout(200);
-    assert.equal(await page.locator(list).count(), 1);
-    const link = page.locator(`${list} a`).first();
-    assert.match(await link.getAttribute("href"), /section=21/);
+    const rows = page.locator(list);
+    assert.ok((await rows.count()) >= 1);
+    for (const row of await rows.all()) {
+      assert.match(await row.innerText(), /UT세미나\(프로야구분석하기\)/);
+      assert.match(await row.locator("a").first().getAttribute("href"), /section=\d{2}/);
+    }
   });
 
   await check(`${label}: 가로 스크롤 없음`, async () => {
@@ -90,11 +93,21 @@ for (const [label, viewport] of [["모바일", { width: 375, height: 800 }], ["P
     assert.deepEqual(found, []);
   });
 
+  await check(`${label}: 연도·학기를 고르면 그 학기 기록으로 바뀌고, 폐강을 표시함`, async () => {
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.getByRole("combobox", { name: "연도", exact: true }).selectOption("2026");
+    await page.getByRole("combobox", { name: "학기", exact: true }).selectOption("10");
+    await page.getByRole("searchbox").fill("레크리에이션");
+    const main = await page.locator("main").innerText();
+    assert.match(main, /2026년 1학기 기준/);
+    assert.match(main, /폐강/);
+  });
+
   await check(`${label}: 키보드로 검색창 → 첫 과목 링크까지 이동`, async () => {
     await page.goto(BASE + "/", { waitUntil: "networkidle" });
     await page.getByRole("searchbox").focus();
     await page.keyboard.type("수영");
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 15; i++) {
       await page.keyboard.press("Tab");
       if (await page.evaluate(() => document.activeElement?.closest(".course-list, table") !== null)) break;
     }
@@ -105,7 +118,8 @@ for (const [label, viewport] of [["모바일", { width: 375, height: 800 }], ["P
   await check(`${label}: 이수계획 — 입력 전에는 미충족이 아니라 입력 전`, async () => {
     await page.goto(BASE + "/plan", { waitUntil: "networkidle" });
     await page.evaluate(() => localStorage.clear());
-    await page.reload({ waitUntil: "networkidle" });
+    await page.goto(BASE + "/plan", { waitUntil: "load" });
+    await page.locator("#entry-year").waitFor();
     await page.selectOption("#entry-year", "2024");
     await page.getByLabel("일반학생").check();
     await page.getByLabel("단일전공").check();

@@ -30,7 +30,7 @@ export default async function PlanPage() {
     })),
   ];
 
-  const athlete = athleteRestrictions(await readRestrictionsCsv());
+  const athlete = athleteRestrictions(await readRestrictionsCsv(), csv);
   list = list.map((c) => (athlete.has(c.code) ? { ...c, athlete: athlete.get(c.code) } : c));
 
   const hints: Record<string, MileageHint> = {};

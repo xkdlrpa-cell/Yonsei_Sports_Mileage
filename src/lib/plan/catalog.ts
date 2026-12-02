@@ -28,6 +28,7 @@ interface Row {
   type: string;
   credits: string;
   name: string;
+  cancelled?: string;
 }
 
 /** 분반마다 주제가 붙는 과목(UT세미나(주제))은 괄호 앞 공통 이름을 쓴다 */
@@ -42,7 +43,7 @@ export function planCoursesFromCatalog(csvText: string, mileageCodes: Set<string
   const rows = Papa.parse<Row>(csvText.trim(), { header: true, skipEmptyLines: true }).data;
   const by = new Map<string, Row[]>();
   for (const r of rows) {
-    if (!r.course) continue;
+    if (!r.course || (r.cancelled ?? "").trim() === "Y") continue; // 폐강 분반은 개설로 치지 않는다
     const code = r.course.toUpperCase();
     by.set(code, [...(by.get(code) ?? []), r]);
   }
@@ -69,18 +70,34 @@ export function planCoursesFromCatalog(csvText: string, mileageCodes: Set<string
 
 /**
  * data/catalog/restrictions.csv(열: course,section,syy,smtDivCd,kind,label,source)에서 운동부 전용(kind=athlete)을 읽는다.
- * 분반·연도·학기가 빈 칸이면 그 과목 전체에 해당한다. 파일이 없으면 빈 맵.
+ * 제한은 학기·분반마다 다르므로, 개설 목록(catalog)의 모든 개설 분반이 운동부 전용이면 'all', 일부만이면 'partial'.
+ * 제한 행의 빈 칸은 '모든 분반/연도/학기'를 뜻한다. 제한 파일이 없으면 빈 맵.
  */
-export function athleteRestrictions(csvText: string | null): Map<string, "all" | "partial"> {
+export function athleteRestrictions(restrictionsCsv: string | null, catalogCsv: string | null): Map<string, "all" | "partial"> {
   const out = new Map<string, "all" | "partial">();
-  if (!csvText) return out;
-  const rows = Papa.parse<Record<string, string>>(csvText.trim(), { header: true, skipEmptyLines: true }).data;
-  for (const r of rows) {
-    if ((r.kind ?? "").trim() !== "athlete" || !r.course) continue;
-    const code = r.course.trim().toUpperCase();
-    const whole = !r.section?.trim() && !r.syy?.trim() && !r.smtDivCd?.trim();
-    if (whole) out.set(code, "all");
-    else if (!out.has(code)) out.set(code, "partial");
+  if (!restrictionsCsv) return out;
+  const rules = Papa.parse<Record<string, string>>(restrictionsCsv.trim(), { header: true, skipEmptyLines: true })
+    .data.filter((r) => (r.kind ?? "").trim() === "athlete" && r.course)
+    .map((r) => ({ course: r.course.trim().toUpperCase(), section: r.section?.trim(), syy: r.syy?.trim(), smt: r.smtDivCd?.trim() }));
+  if (rules.length === 0) return out;
+  const offerings = catalogCsv
+    ? Papa.parse<Record<string, string>>(catalogCsv.trim(), { header: true, skipEmptyLines: true })
+        .data.filter((r) => r.course && (r.cancelled ?? "").trim() !== "Y")
+        .map((r) => ({ course: r.course.toUpperCase(), section: r.section, syy: r.syy, smt: r.smtDivCd }))
+    : [];
+  const hits = (o: { course: string; section: string; syy: string; smt: string }) =>
+    rules.some((r) => r.course === o.course && (!r.section || r.section === o.section) && (!r.syy || r.syy === o.syy) && (!r.smt || r.smt === o.smt));
+  for (const code of new Set(rules.map((r) => r.course))) {
+    const mine = offerings.filter((o) => o.course === code);
+    if (mine.length === 0) {
+      // 개설 목록이 없으면 과목 전체 제한(빈 칸만)일 때만 all
+      const whole = rules.some((r) => r.course === code && !r.section && !r.syy && !r.smt);
+      out.set(code, whole ? "all" : "partial");
+      continue;
+    }
+    const n = mine.filter(hits).length;
+    if (n === mine.length) out.set(code, "all");
+    else if (n > 0) out.set(code, "partial");
   }
   return out;
 }

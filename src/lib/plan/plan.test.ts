@@ -175,16 +175,32 @@ describe("planCoursesFromCatalog (실제 수집 CSV)", () => {
 });
 
 describe("athleteRestrictions", () => {
-  it("빈 칸이면 과목 전체, 분반·학기가 있으면 일부", () => {
+  const head = "course,section,syy,smtDivCd,kind,label,source\n";
+  const cat =
+    "syy,smtDivCd,course,section,name,cancelled\n2025,10,SLS4002,01,a,\n2026,10,SLS4002,01,a,\n2025,20,SLS3118,01,b,\n2026,20,SLS3118,01,b,\n2026,20,SLS3118,02,b,\n2026,20,SLS9000,01,c,Y\n";
+  it("개설된 모든 분반·학기가 운동부 전용이면 all, 일부면 partial", () => {
     const m = athleteRestrictions(
-      "course,section,syy,smtDivCd,kind,label,source\nSLS1111,,,,athlete,운동부,x\nSLS2222,01,2025,10,athlete,운동부,x\nSLS3333,,,,major-only,전공자,x\n",
+      head + "SLS4002,01,2025,10,athlete,운동부,x\nSLS4002,01,2026,10,athlete,운동부,x\nSLS3118,02,2026,20,athlete,운동부,x\nSLS1109,01,2026,10,major-only,전공자,x\n",
+      cat,
     );
-    expect([...m.entries()]).toEqual([
-      ["SLS1111", "all"],
-      ["SLS2222", "partial"],
-    ]);
+    expect(Object.fromEntries(m)).toEqual({ SLS4002: "all", SLS3118: "partial" });
+  });
+  it("한 학기만 운동부 전용이고 다른 학기는 아니면 partial", () => {
+    expect(athleteRestrictions(head + "SLS4002,01,2025,10,athlete,운동부,x\n", cat).get("SLS4002")).toBe("partial");
+  });
+  it("빈 칸은 모든 분반·학기", () => {
+    expect(athleteRestrictions(head + "SLS3118,,,,athlete,운동부,x\n", cat).get("SLS3118")).toBe("all");
+  });
+  it("실제 수집 파일: SLS4002·SLS3204는 전체, SLS3118·SLS1201은 일부", () => {
+    const root = path.join(__dirname, "../../../data/catalog");
+    const m = athleteRestrictions(readFileSync(path.join(root, "restrictions.csv"), "utf-8"), readFileSync(path.join(root, "sls_sections.csv"), "utf-8"));
+    expect(m.get("SLS4002")).toBe("all");
+    expect(m.get("SLS3204")).toBe("all");
+    expect(m.get("SLS3118")).toBe("partial");
+    expect(m.get("SLS1201")).toBe("partial");
+    expect(m.has("SLS4102")).toBe(false);
   });
   it("파일이 없으면 빈 맵", () => {
-    expect(athleteRestrictions(null).size).toBe(0);
+    expect(athleteRestrictions(null, cat).size).toBe(0);
   });
 });

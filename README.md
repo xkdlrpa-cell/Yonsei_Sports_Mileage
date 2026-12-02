@@ -75,4 +75,10 @@ python scripts/collect/collect_cutoffs.py
 
 # 순위 집계(행마다 1회, 2초 간격, 상한 450회, 이어서 실행 가능)
 python scripts/collect/collect_rank_stats.py
+
+# 정기 갱신(학기 하나). 위 단계를 차례로 돌리고, 결과 조회는 그 학기만 한다
+python scripts/collect/update_term.py --term 2027-1 --catalog-only   # 수강신청 전: 개설 목록만
+python scripts/collect/update_term.py --term 2027-1                  # 결과가 나온 뒤: 목록 + 결과 + 순위 집계
 ```
+
+정기 작업이 1월·7월 말에 개설 목록을, 3월·9월 하순에 결과를 받아 PR로 올린다. 수강신청 집중 기간(2월·8월)에는 돌지 않는다.
