@@ -107,7 +107,7 @@ export default async function CoursePage({ params }: { params: Promise<{ code: s
         </table>
       </div>
       <p className="muted" style={{ fontSize: 13 }}>
-        최저·평균·최고가 신청자 전체 기준인지 수강 확정자 기준인지는 수강편람 원본으로 확인 중입니다.
+        최저·평균·최고는 신청자 전체의 투자 마일리지로 보입니다. 정원을 넘긴 과목도 최저가 1로 나오므로 최저값은 커트라인이 아닙니다.
         {sections.length > 1 && ` 이 과목은 분반이 ${sections.length}개이며 ${section}분반만 표시합니다.`}
       </p>
     </>

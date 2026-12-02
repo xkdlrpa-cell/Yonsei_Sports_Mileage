@@ -73,10 +73,12 @@ class RobotsTest(unittest.TestCase):
 
 class CsvRowTest(unittest.TestCase):
     def test_matches_site_columns(self):
-        row = to_csv_row(CourseKey.parse("SPO1-01-00"), "2026", "20", {"atnlcPercpCnt": 40, "cnt": 55, "minMlg": None})
+        row = to_csv_row(CourseKey.parse("SPO1-01-00"), "2026", "20", {"atnlcPercpCnt": 40, "cnt": 55, "minMlg": None, "mjrprPercpCnt": "15(Y)"})
         self.assertEqual(
-            list(row), ["course", "section", "syy", "smtDivCd", "capacity", "applicants", "majorQuota", "maxBid", "minMlg", "avgMlg", "maxMlg"]
+            list(row),
+            ["course", "section", "syy", "smtDivCd", "capacity", "applicants", "majorQuota", "maxBid", "minMlg", "avgMlg", "maxMlg", "majorQuotaFlag"],
         )
+        self.assertEqual((row["majorQuota"], row["majorQuotaFlag"]), ("15", "Y"))
         self.assertEqual((row["course"], row["section"], row["capacity"], row["minMlg"]), ("SPO1", "01", 40, ""))
 
 

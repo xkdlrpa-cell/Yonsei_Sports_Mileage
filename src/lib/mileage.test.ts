@@ -69,6 +69,13 @@ describe("과목 요약", () => {
 
 describe("CSV 검증", () => {
   const header = "course,section,syy,smtDivCd,capacity,applicants,majorQuota,maxBid,minMlg,avgMlg,maxMlg\n";
+  it("탐색 스크립트 출력 형식(추가 열 majorQuotaFlag, 소수 평균)을 읽음", () => {
+    const text =
+      "course,section,syy,smtDivCd,capacity,applicants,majorQuota,maxBid,minMlg,avgMlg,maxMlg,majorQuotaFlag\n" +
+      "SLS2002,01,2026,20,10,19,0,36,1,11.11,32,N\n";
+    const [r] = parseMileageCsv(text);
+    expect([r.capacity, r.applicants, r.majorQuota, r.avgMlg, r.maxMlg]).toEqual([10, 19, 0, 11.11, 32]);
+  });
   it("평균은 소수 허용", () => {
     expect(parseMileageCsv(header + "EX1,01,2025,10,40,30,,,,22.5,\n")[0].avgMlg).toBe(22.5);
   });

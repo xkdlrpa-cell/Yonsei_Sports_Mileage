@@ -48,7 +48,16 @@ CSV_FIELDS = {
     "avgMlg": "avgMlg",
     "maxMlg": "maxMlg",
 }
-CSV_HEADER = ["course", "section", "syy", "smtDivCd", *CSV_FIELDS]
+CSV_HEADER = ["course", "section", "syy", "smtDivCd", *CSV_FIELDS, "majorQuotaFlag"]
+
+
+def split_quota(value: Any) -> tuple[Any, str]:
+    """전공자 정원은 '15(Y)'처럼 숫자와 Y/N 표시가 붙어 온다(2026-12-02 실제 응답). Y/N의 뜻은 아직 확인 전."""
+    text = "" if value is None else str(value).strip()
+    if "(" in text and text.endswith(")"):
+        num, flag = text[:-1].split("(", 1)
+        return num.strip(), flag.strip()
+    return text, ""
 
 
 def robots_blocks(text: str, paths: list[str]) -> list[str]:
@@ -78,6 +87,7 @@ def to_csv_row(course: CourseKey, syy: str, smt: str, row: dict[str, Any]) -> di
     for ours, theirs in CSV_FIELDS.items():
         v = row.get(theirs)
         out[ours] = "" if v is None else v
+    out["majorQuota"], out["majorQuotaFlag"] = split_quota(row.get("mjrprPercpCnt"))
     return out
 
 
