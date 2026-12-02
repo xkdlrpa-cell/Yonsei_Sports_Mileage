@@ -11,7 +11,8 @@
 결과
   data/probe/<시각>/report.md        사람이 읽는 요약
   data/probe/<시각>/mileage_results.csv  학기별 마일리지 결과(과목·분반 단위 집계값만, 웹사이트 CSV와 같은 열)
-  data/probe/<시각>/raw/*.json       원본 응답(개인별 순위는 요청 자체를 하지 않음)
+  data/probe/<시각>/raw/*.json       원본 응답(학생별 순위 원본은 저장하지 않음)
+  data/probe/<시각>/cutoffs.csv      --with-rank 일 때만: 과목·학기별 후보 커트라인과 처리 구분별 집계
 data/ 아래는 .gitignore에 들어 있어 커밋되지 않는다.
 """
 
@@ -104,6 +105,49 @@ def term_sequence(start_syy: int, start_smt: str, count: int) -> list[tuple[str,
     return out
 
 
+PERSONAL_KEYS = ("stuno", "stdno", "nm", "name", "korNm", "engNm")
+
+
+def _int(v: Any) -> int | None:
+    try:
+        return int(float(str(v)))
+    except (TypeError, ValueError):
+        return None
+
+
+def aggregate_rank(rows: list[dict[str, Any]], capacity: Any) -> dict[str, Any]:
+    """학생별 순위 행을 집계값으로만 줄인다. 원본 행은 어디에도 저장하지 않는다.
+
+    - status: 처리 구분(mlgAppcsPrcesDivNm)별 인원과 마일리지 최저·최고. 어떤 구분이 '수강 확정'인지 실측으로 판단하기 위한 값.
+    - rankCutoffMlg: 순위(mlgRank)가 정원 번째인 사람의 마일리지. 순위대로 정원만큼 들어갔다고 가정한 후보 커트라인.
+    - tiesAtCutoff: 그 마일리지와 같은 값을 쓴 인원(동점자 처리 규칙 때문에 같은 점수도 갈릴 수 있음).
+    """
+    status: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        name = str(r.get("mlgAppcsPrcesDivNm") or "(없음)")
+        v = _int(r.get("mlgVal"))
+        st = status.setdefault(name, {"count": 0, "minMlg": None, "maxMlg": None})
+        st["count"] += 1
+        if v is not None:
+            st["minMlg"] = v if st["minMlg"] is None else min(st["minMlg"], v)
+            st["maxMlg"] = v if st["maxMlg"] is None else max(st["maxMlg"], v)
+    cap = _int(capacity)
+    ranked = sorted((r for r in rows if (_int(r.get("mlgRank")) or 0) > 0), key=lambda r: _int(r.get("mlgRank")) or 0)
+    cutoff = None
+    if cap and len(ranked) >= cap:
+        cutoff = _int(ranked[cap - 1].get("mlgVal"))
+    return {
+        "rows": len(rows),
+        "rankZero": sum(1 for r in rows if (_int(r.get("mlgRank")) or 0) == 0),
+        "fields": sorted({k for r in rows for k in r}),
+        "personalFieldsSeen": sorted({k for r in rows for k in r if k in PERSONAL_KEYS}),
+        "status": status,
+        "capacity": cap,
+        "rankCutoffMlg": cutoff,
+        "tiesAtCutoff": None if cutoff is None else sum(1 for r in rows if _int(r.get("mlgVal")) == cutoff),
+    }
+
+
 PAGE_SCRIPT = "/ui/contents/sch/sles/slessy/slessy0180.clx.js"
 
 
@@ -131,6 +175,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-mileage-terms", type=int, default=8, help="과목당 마일리지 결과를 받을 최대 학기 수")
     ap.add_argument("--delay", type=float, default=2.0, help="요청 간격(초)")
     ap.add_argument("--max-requests", type=int, default=100)
+    ap.add_argument("--with-rank", action="store_true", help="학생별 순위를 받아 커트라인 집계값만 남긴다(원본 행은 저장 안 함)")
     ap.add_argument("--out", default="data/probe")
     args = ap.parse_args(argv)
 
@@ -140,6 +185,7 @@ def main(argv: list[str] | None = None) -> int:
     notes: list[str] = []
     findings: dict[str, Any] = {"base_url": BASE_URL}
     mileage_rows: list[dict[str, Any]] = []
+    rank_rows: list[dict[str, Any]] = []
 
     def note(msg: str) -> None:
         print(msg)
@@ -248,9 +294,23 @@ def main(argv: list[str] | None = None) -> int:
                 res = client.mileage_result(course, syy, smt)
                 save_json(raw / f"mileage_result_{course.code}_{syy}-{smt}.json", res)
                 mileage_rows.extend(to_csv_row(course, syy, smt, row) for row in res)
-                entry["results"].append({"term": f"{syy} {SEMESTER_NAMES.get(smt, smt)}", "rows": len(res), "fields": sorted({k for r in res for k in r})})
+                result_entry: dict[str, Any] = {
+                    "term": f"{syy} {SEMESTER_NAMES.get(smt, smt)}", "rows": len(res), "fields": sorted({k for r in res for k in r})
+                }
+                if args.with_rank and res:
+                    # 학생 단위 행은 메모리에서만 집계하고 버린다(파일·화면 출력 없음)
+                    agg = aggregate_rank(client.mileage_rank(course, syy, smt), res[0].get("atnlcPercpCnt"))
+                    result_entry["rank"] = agg
+                    rank_rows.append(
+                        {"course": course.subjtnb, "section": course.section, "syy": syy, "smtDivCd": smt,
+                         "capacity": agg["capacity"], "rankCutoffMlg": agg["rankCutoffMlg"], "tiesAtCutoff": agg["tiesAtCutoff"],
+                         "status": json.dumps(agg["status"], ensure_ascii=False)}
+                    )
+                    note(f"  {syy}-{smt} 순위 집계: 신청 {agg['rows']}명, 정원 {agg['capacity']}, 후보 커트라인 {agg['rankCutoffMlg']}, 처리구분 {list(agg['status'])}")
+                    if agg["personalFieldsSeen"]:
+                        note(f"  경고: 순위 응답에 개인 식별 필드가 있음 {agg['personalFieldsSeen']} (저장하지 않음)")
+                entry["results"].append(result_entry)
             per_course.append(entry)
-        # 개인별 순위(findMlgRankResltList)는 학생 단위 기록이라 요청하지 않는다
         findings["courses"] = per_course
 
     except StopCollecting as exc:
@@ -266,6 +326,11 @@ def main(argv: list[str] | None = None) -> int:
             w = csv.DictWriter(f, fieldnames=CSV_HEADER)
             w.writeheader()
             w.writerows(mileage_rows)
+    if rank_rows:
+        with (out_dir / "cutoffs.csv").open("w", newline="", encoding="utf-8-sig") as f:
+            w = csv.DictWriter(f, fieldnames=list(rank_rows[0]))
+            w.writeheader()
+            w.writerows(rank_rows)
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "report.md").write_text(
         "## 수강편람 탐색 결과\n\n" + "\n".join(f"- {n}" for n in notes) + f"\n\n요청 수: {client.request_count}\n",

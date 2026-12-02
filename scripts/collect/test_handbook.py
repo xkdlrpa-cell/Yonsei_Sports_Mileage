@@ -11,7 +11,7 @@ from unittest import mock
 
 import probe_handbook  # noqa: E402
 from handbook_client import CourseKey, HandbookClient, Rejected, StopCollecting, build_form, check_response  # noqa: E402
-from probe_handbook import mileage_column_snippets, robots_blocks, term_sequence, to_csv_row  # noqa: E402
+from probe_handbook import aggregate_rank, mileage_column_snippets, robots_blocks, term_sequence, to_csv_row  # noqa: E402
 
 
 class BuildFormTest(unittest.TestCase):
@@ -69,6 +69,26 @@ class RobotsTest(unittest.TestCase):
 
     def test_empty_disallow_allows_all(self):
         self.assertEqual(robots_blocks("User-agent: *\nDisallow:\n", ["/sch/a.do"]), [])
+
+
+class AggregateRankTest(unittest.TestCase):
+    def test_cutoff_and_status(self):
+        rows = [
+            {"mlgRank": "1", "mlgVal": "36", "mlgAppcsPrcesDivNm": "A"},
+            {"mlgRank": "2", "mlgVal": "12", "mlgAppcsPrcesDivNm": "A"},
+            {"mlgRank": "3", "mlgVal": "12", "mlgAppcsPrcesDivNm": "B"},
+            {"mlgRank": "0", "mlgVal": "1", "mlgAppcsPrcesDivNm": "B"},
+        ]
+        a = aggregate_rank(rows, "2")
+        self.assertEqual((a["rankCutoffMlg"], a["tiesAtCutoff"], a["rankZero"]), (12, 2, 1))
+        self.assertEqual(a["status"]["A"], {"count": 2, "minMlg": 12, "maxMlg": 36})
+        self.assertEqual(a["personalFieldsSeen"], [])
+
+    def test_undersubscribed_has_no_cutoff(self):
+        self.assertIsNone(aggregate_rank([{"mlgRank": "1", "mlgVal": "3"}], "10")["rankCutoffMlg"])
+
+    def test_flags_personal_fields(self):
+        self.assertEqual(aggregate_rank([{"stuno": "x", "mlgRank": "1", "mlgVal": "3"}], "1")["personalFieldsSeen"], ["stuno"])
 
 
 class CsvRowTest(unittest.TestCase):
@@ -132,6 +152,36 @@ class ControlFlowTest(unittest.TestCase):
 
         called = self._run(post, ["--codes", "SPO1-01-00", "--sysinst", "H1"])
         self.assertEqual(called, ["findSlesYySmtScheList.do", "findMlgSyySmtDivCdList.do", "findMlgAppcsResltList.do"])
+
+    def test_with_rank_saves_only_aggregates(self):
+        rank_rows = [
+            {"mlgRank": str(i), "mlgVal": str(v), "hy": "3", "mlgAppcsPrcesDivNm": "확정" if i <= 2 else "탈락"}
+            for i, v in enumerate([30, 20, 20, 5], start=1)
+        ]
+
+        def post(url, data, timeout):
+            if url.endswith("findSlesYySmtScheList.do"):
+                return _Resp(payload={"dmSyySmt": {"syy": "2026", "smtDivCd": "20"}})
+            if url.endswith("findMlgSyySmtDivCdList.do"):
+                return _Resp(payload={"dsSyySmtDivCd": [{"syy": "2026", "smtDivCd": "20"}]})
+            if url.endswith("findMlgAppcsResltList.do"):
+                return _Resp(payload={"dsSles251": [{"atnlcPercpCnt": "2", "cnt": "4"}]})
+            if url.endswith("findMlgRankResltList.do"):
+                return _Resp(payload={"dsSles440": rank_rows})
+            raise AssertionError(url)
+
+        session = mock.Mock()
+        session.get.return_value = _Resp(404, text="<html>")
+        session.post.side_effect = post
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(HandbookClient, "_http", return_value=session), \
+                mock.patch("time.sleep"):
+            probe_handbook.main(["--codes", "SLS1-01-00", "--sysinst", "H1", "--with-rank", "--out", d, "--delay", "0"])
+            run = next(Path(d).iterdir())
+            raw_names = [p.name for p in (run / "raw").iterdir()]
+            self.assertFalse(any("rank" in n for n in raw_names), raw_names)
+            cut = (run / "cutoffs.csv").read_text(encoding="utf-8-sig")
+            self.assertIn("SLS1,01,2026,20,2,20,2", cut)
+            self.assertNotIn('"mlgRank"', cut)
 
     def test_rejected_is_a_stop(self):
         self.assertTrue(issubclass(Rejected, StopCollecting))

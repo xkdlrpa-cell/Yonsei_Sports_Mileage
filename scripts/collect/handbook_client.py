@@ -30,6 +30,7 @@ ENDPOINTS = {
     "course_search": "/sch/sles/SlessyCtr/findAtnlcHandbList.do",
     "mileage_terms": "/sch/sles/SlessyCtr/findMlgSyySmtDivCdList.do",
     "mileage_result": "/sch/sles/SlessyCtr/findMlgAppcsResltList.do",
+    "mileage_rank": "/sch/sles/SlessyCtr/findMlgRankResltList.do",
 }
 
 SEMESTER_NAMES = {"10": "1학기", "11": "여름계절", "20": "2학기", "21": "겨울계절"}
@@ -209,6 +210,24 @@ class HandbookClient:
             },
         )
         return list(data.get("dsSles251") or [])
+
+
+    def mileage_rank(self, course: "CourseKey", syy: str, smt: str) -> list[dict[str, Any]]:
+        """학생 단위 순위 행(학번·이름 없음). 호출한 쪽은 이 행을 파일로 저장하지 말고 집계만 남긴다."""
+        data = self.post(
+            "mileage_rank",
+            {
+                "sysinstDivCd": course.sysinst,
+                "syy": syy,
+                "smtDivCd": smt,
+                "stuno": "",
+                "subjtnb": course.subjtnb,
+                "appcsSchdlCd": "",
+                "corseDvclsNo": course.section,
+                "prctsCorseDvclsNo": course.lab,
+            },
+        )
+        return list(data.get("dsSles440") or [])
 
 
 @dataclass(frozen=True)

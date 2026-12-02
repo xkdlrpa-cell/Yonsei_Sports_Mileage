@@ -32,7 +32,7 @@
 
 CSV 열(`mileage.csv`): `course, section, syy, smtDivCd, capacity, applicants, majorQuota, maxBid, minMlg, avgMlg, maxMlg`. 학기 코드는 10(1학기), 11(여름), 20(2학기), 21(겨울)이다. 탐색 스크립트의 `mileage_results.csv`도 같은 열로 저장된다. 잘못된 값(빈 분반, 음수, 범위 밖 연도, 알 수 없는 학기, 같은 과목·분반·학기 중복, 최저>최고)은 읽을 때 행 번호와 함께 거절한다.
 
-학생 개인정보(학번·이름)는 수집하지 않으며, 학생별 순위 조회는 요청하지 않는다.
+학생 개인정보(학번·이름)는 수집하지 않는다. 학생별 순위는 `--with-rank`를 줄 때만 받아 커트라인 집계값(`cutoffs.csv`)만 남기고 원본 행은 저장하지 않는다.
 
 ## 세팅
 
@@ -55,6 +55,7 @@ npm run lint
 # 맥에서 수강편람 탐색(requests 필요, 예: conda activate nba_env)
 python scripts/collect/probe_handbook.py
 python scripts/collect/probe_handbook.py --codes 학정번호-01-00 학정번호-01-00
+python scripts/collect/probe_handbook.py --codes SLS2002-01-00 --sysinst H1 --with-rank   # 커트라인 집계
 ```
 
 탐색 결과는 `data/probe/<시각>/`에 저장되고 커밋되지 않는다.
