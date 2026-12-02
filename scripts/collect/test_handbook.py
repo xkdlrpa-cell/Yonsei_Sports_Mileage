@@ -195,6 +195,19 @@ class ControlFlowTest(unittest.TestCase):
         self.assertTrue(issubclass(Rejected, StopCollecting))
 
 
+class CatalogParseTest(unittest.TestCase):
+    def test_parse_grid_row(self):
+        from build_catalog import parse_row
+
+        cells = "5\t2026-2학기\t신촌\t교육과학대학 스포츠응용산업전공\t2\t전선\t학기\tSLS2002-01-00\t\t\t\t\t1\tUT세미나(x)\t\t교수\t목4\t체207\t\t대면강의\tP/NP\tN".split("\t")
+        r = parse_row(cells)
+        self.assertEqual(
+            (r["syy"], r["smtDivCd"], r["course"], r["section"], r["grade"], r["type"], r["credits"], r["name"], r["evaluation"], r["delivery"]),
+            ("2026", "20", "SLS2002", "01", "2", "전선", "1", "UT세미나(x)", "P/NP", "대면강의"),
+        )
+        self.assertNotIn("교수", r.values())
+
+
 class SnippetTest(unittest.TestCase):
     def test_finds_header(self):
         js = 'aaa{constraint:{rowIndex:1,colIndex:10,rowSpan:1},configurator:function(az){az.text="마일"}}bbb'

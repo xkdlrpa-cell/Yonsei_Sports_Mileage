@@ -28,6 +28,8 @@
 |---|---|
 | `scripts/collect/handbook_client.py` | 요청 간격·상한·실패 시 정지(403·429·5xx) 규칙을 지키는 최소 클라이언트 |
 | `scripts/collect/probe_handbook.py` | "마일" 열의 정체와 과거 학기 조회 가능 여부를 확인하는 탐색 스크립트 |
+| `scripts/collect/fetch_catalog.js` | 수강편람 화면을 실제 브라우저(Playwright)로 열어 스응산 개설 과목 목록을 읽음 |
+| `scripts/collect/build_catalog.py` | 읽은 목록을 `data/catalog/sls_sections.csv`(학기·학정번호·분반·학년·종별·학점·과목명·평가방식)로 정리 |
 | `scripts/collect/test_handbook.py` | 네트워크 없이 도는 단위 테스트 |
 
 CSV 열(`mileage.csv`): `course, section, syy, smtDivCd, capacity, applicants, majorQuota, maxBid, minMlg, avgMlg, maxMlg`. 학기 코드는 10(1학기), 11(여름), 20(2학기), 21(겨울)이다. 탐색 스크립트의 `mileage_results.csv`도 같은 열로 저장된다. 잘못된 값(빈 분반, 음수, 범위 밖 연도, 알 수 없는 학기, 같은 과목·분반·학기 중복, 최저>최고)은 읽을 때 행 번호와 함께 거절한다.
@@ -59,3 +61,9 @@ python scripts/collect/probe_handbook.py --codes SLS2002-01-00 --sysinst H1 --wi
 ```
 
 탐색 결과는 `data/probe/<시각>/`에 저장되고 커밋되지 않는다.
+
+```bash
+# 개설 과목 목록(학기마다 한 번). 원본 rows 파일은 교수명·강의실이 있어 커밋하지 않는다
+node scripts/collect/fetch_catalog.js 2026 2학기 data/catalog/raw
+python scripts/collect/build_catalog.py data/catalog/raw data/catalog/sls_sections.csv
+```
