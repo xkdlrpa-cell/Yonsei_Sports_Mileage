@@ -20,6 +20,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
             <Link href="/" className="brand">스응산 마일리지 도우미</Link>
             <nav className="nav">
               <Link href="/">과목</Link>
+              <Link href="/plan">이수계획</Link>
               <Link href="/about">데이터 안내</Link>
             </nav>
           </div>

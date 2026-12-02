@@ -193,3 +193,15 @@ export async function loadDataset(): Promise<Dataset> {
   if (source === "supabase") return loadSupabase();
   return source === "collected-csv" ? loadCollected() : loadCsv();
 }
+
+/** 수집한 개설 목록 CSV 원문(이수계획 화면용). 수집 데이터 모드가 아니면 null */
+export async function readCatalogCsv(): Promise<string | null> {
+  if ((await pickSource()) !== "collected-csv") return null;
+  return readFile(COLLECTED.catalog, "utf-8");
+}
+
+/** 수강 제한 목록(운동부 전용 등) CSV 원문. 파일이 없으면 null */
+export async function readRestrictionsCsv(): Promise<string | null> {
+  const p = path.join(/* turbopackIgnore: true */ process.cwd(), "data", "catalog", "restrictions.csv");
+  return (await exists(p)) ? readFile(p, "utf-8") : null;
+}
