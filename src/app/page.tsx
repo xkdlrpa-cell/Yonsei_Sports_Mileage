@@ -1,95 +1,82 @@
-import Image from "next/image";
-import styles from "./page.module.css";
+export const revalidate = 3600;
 
-export default function Home() {
+import Link from "next/link";
+import { loadDataset } from "@/lib/data";
+import { summarizeCourses, termLabel } from "@/lib/mileage";
+
+function Change({ value }: { value: number | null }) {
+  if (value === null) return <span className="muted">–</span>;
+  if (value === 0) return <span className="muted">±0</span>;
+  return <span className={value > 0 ? "up" : "down"}>{value > 0 ? `▲${value}` : `▼${-value}`}</span>;
+}
+
+export default async function Home() {
+  const { courses, records } = await loadDataset();
+  const byCode = new Map(courses.map((c) => [c.code, c]));
+  const summaries = summarizeCourses(records);
+
   return (
-    <div className={styles.page}>
-      <main className={styles.main}>
-        <Image
-          className={styles.logo}
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol>
-          <li>
-            Get started by editing <code>src/app/page.tsx</code>.
-          </li>
-          <li>Save and see your changes instantly.</li>
-        </ol>
+    <>
+      <h1>전공 과목 마일리지</h1>
+      <p className="lead">최근 학기 경쟁률이 높은 순서입니다. 과목을 누르면 학기별 추이를 볼 수 있습니다.</p>
 
-        <div className={styles.ctas}>
-          <a
-            className={styles.primary}
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className={styles.logo}
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-            className={styles.secondary}
-          >
-            Read our docs
-          </a>
-        </div>
-      </main>
-      <footer className={styles.footer}>
-        <a
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
-    </div>
+      <div className="card table-wrap desktop-only">
+        <table>
+          <thead>
+            <tr>
+              <th>과목</th>
+              <th>구분</th>
+              <th>최근 학기</th>
+              <th className="num">정원</th>
+              <th className="num">신청</th>
+              <th className="num">경쟁률</th>
+              <th className="num">평균 마일리지</th>
+              <th className="num">직전 대비</th>
+            </tr>
+          </thead>
+          <tbody>
+            {summaries.map((s) => {
+              const c = byCode.get(s.course);
+              return (
+                <tr key={s.course}>
+                  <td>
+                    <Link href={`/courses/${s.course}`}>{c?.name ?? s.course}</Link>
+                    <div className="muted" style={{ fontSize: 13 }}>{s.course}-{s.latest.section}</div>
+                  </td>
+                  <td>
+                    {c && <span className="tag">{c.category}</span>}
+                    {c && <span className="tag">{c.kind}</span>}
+                  </td>
+                  <td>{termLabel(s.latest)}</td>
+                  <td className="num">{s.latest.capacity}</td>
+                  <td className="num">{s.latest.applicants}</td>
+                  <td className="num">{s.latestRate === null ? "–" : `${s.latestRate.toFixed(2)} : 1`}</td>
+                  <td className="num">{s.latest.avgMlg ?? "–"}</td>
+                  <td className="num"><Change value={s.avgChange} /></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      <ul className="card course-list">
+        {summaries.map((s) => {
+          const c = byCode.get(s.course);
+          return (
+            <li key={s.course}>
+              <Link href={`/courses/${s.course}`} className="course-item">
+                <div className="name">{c?.name ?? s.course}</div>
+                <div className="meta">
+                  <span>{termLabel(s.latest)}</span>
+                  <span>경쟁률 <b>{s.latestRate === null ? "–" : `${s.latestRate.toFixed(2)}:1`}</b></span>
+                  <span>평균 <b>{s.latest.avgMlg ?? "–"}</b> <Change value={s.avgChange} /></span>
+                </div>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </>
   );
 }

@@ -1,0 +1,99 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { CsvError, parseCoursesCsv, parseMileageCsv } from "./csv";
+import { compareTerm, competitionRate, courseTrend, isOversubscribed, summarizeCourses, termLabel } from "./mileage";
+import type { MileageRecord } from "./types";
+
+const rec = (o: Partial<MileageRecord>): MileageRecord => ({
+  course: "EX1",
+  section: "01",
+  syy: 2025,
+  smtDivCd: "10",
+  capacity: 40,
+  applicants: 50,
+  majorQuota: null,
+  maxBid: 36,
+  minMlg: 10,
+  avgMlg: 20,
+  maxMlg: 36,
+  ...o,
+});
+
+describe("학기 순서", () => {
+  it("같은 해는 1학기 → 여름 → 2학기 → 겨울", () => {
+    const terms = [
+      { syy: 2025, smtDivCd: "21" as const },
+      { syy: 2025, smtDivCd: "10" as const },
+      { syy: 2024, smtDivCd: "20" as const },
+      { syy: 2025, smtDivCd: "11" as const },
+    ].sort(compareTerm);
+    expect(terms.map(termLabel)).toEqual(["2024 2학기", "2025 1학기", "2025 여름계절", "2025 겨울계절"]);
+  });
+});
+
+describe("경쟁률", () => {
+  it("신청/정원을 소수 둘째 자리로", () => {
+    expect(competitionRate({ applicants: 50, capacity: 40 })).toBe(1.25);
+    expect(competitionRate({ applicants: 2, capacity: 3 })).toBe(0.67);
+  });
+  it("정원 0이면 계산하지 않음", () => {
+    expect(competitionRate({ applicants: 5, capacity: 0 })).toBeNull();
+  });
+  it("정원과 신청이 같으면 초과 아님", () => {
+    expect(isOversubscribed({ applicants: 40, capacity: 40 })).toBe(false);
+    expect(isOversubscribed({ applicants: 41, capacity: 40 })).toBe(true);
+  });
+});
+
+describe("과목 요약", () => {
+  const records = [
+    rec({ syy: 2025, smtDivCd: "20", avgMlg: 24 }),
+    rec({ syy: 2025, smtDivCd: "10", avgMlg: 20 }),
+    rec({ syy: 2025, smtDivCd: "20", section: "02", applicants: 90, avgMlg: 30 }),
+    rec({ course: "EX2", applicants: 10, capacity: 40 }),
+  ];
+  it("최근 학기에서 경쟁률이 가장 높은 분반을 대표로, 직전 학기 같은 분반과 비교", () => {
+    const [first, second] = summarizeCourses(records);
+    expect(first.course).toBe("EX1");
+    expect(first.latest.section).toBe("02");
+    expect(first.latestRate).toBe(2.25);
+    expect(first.avgChange).toBeNull(); // 02분반은 직전 학기 기록이 없다
+    expect(first.terms).toBe(2);
+    expect(second.course).toBe("EX2");
+  });
+  it("추이는 학기 순", () => {
+    expect(courseTrend(records, "EX1", "01").map((r) => r.smtDivCd)).toEqual(["10", "20"]);
+  });
+});
+
+describe("CSV 검증", () => {
+  const header = "course,section,syy,smtDivCd,capacity,applicants,majorQuota,maxBid,minMlg,avgMlg,maxMlg\n";
+  it("빈 값은 null", () => {
+    const [r] = parseMileageCsv(header + "ex1,01,2025,10,40,30,,,,,\n");
+    expect(r.course).toBe("EX1");
+    expect(r.avgMlg).toBeNull();
+  });
+  it("학기 코드가 틀리면 행 번호와 함께 거절", () => {
+    expect(() => parseMileageCsv(header + "EX1,01,2025,30,40,30,,,,,\n")).toThrow(/2행 smtDivCd/);
+  });
+  it("음수·문자 거절", () => {
+    expect(() => parseMileageCsv(header + "EX1,01,2025,10,-1,30,,,,,\n")).toThrow(CsvError);
+    expect(() => parseMileageCsv(header + "EX1,01,2025,10,abc,30,,,,,\n")).toThrow(/정수가 아님/);
+  });
+  it("min > max 거절", () => {
+    expect(() => parseMileageCsv(header + "EX1,01,2025,10,40,30,,,30,20,10\n")).toThrow(/minMlg/);
+  });
+  it("과목 구분 값 검증", () => {
+    expect(() => parseCoursesCsv("code,name,category,kind,evaluation,credits\nA,가,교양,이론,,3\n")).toThrow(/category/);
+  });
+  it("저장소의 샘플 CSV는 검증을 통과", () => {
+    const dir = path.join(__dirname, "../../data/sample");
+    const records = parseMileageCsv(readFileSync(path.join(dir, "mileage.csv"), "utf-8"));
+    const courses = parseCoursesCsv(readFileSync(path.join(dir, "courses.csv"), "utf-8"));
+    expect(records.length).toBe(27);
+    expect(courses.length).toBe(5);
+    const codes = new Set(courses.map((c) => c.code));
+    expect(records.every((r) => codes.has(r.course))).toBe(true);
+  });
+});

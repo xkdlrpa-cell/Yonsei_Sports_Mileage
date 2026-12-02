@@ -1,0 +1,82 @@
+import Papa from "papaparse";
+import type { Course, CourseCategory, CourseKind, MileageRecord, SemesterCode } from "./types";
+
+const SEMESTERS: SemesterCode[] = ["10", "11", "20", "21"];
+const CATEGORIES: CourseCategory[] = ["전공필수", "전공선택", "전공기초", "기타"];
+const KINDS: CourseKind[] = ["이론", "실기", "혼합"];
+
+export class CsvError extends Error {}
+
+function rows(text: string): Record<string, string>[] {
+  const parsed = Papa.parse<Record<string, string>>(text.replace(/^﻿/, ""), {
+    header: true,
+    skipEmptyLines: true,
+    transformHeader: (h) => h.trim(),
+    transform: (v) => v.trim(),
+  });
+  if (parsed.errors.length) {
+    const e = parsed.errors[0];
+    throw new CsvError(`CSV ${e.row !== undefined ? e.row + 2 : "?"}행: ${e.message}`);
+  }
+  return parsed.data;
+}
+
+function intOrNull(v: string | undefined, field: string, line: number): number | null {
+  if (v === undefined || v === "") return null;
+  if (!/^-?\d+$/.test(v)) throw new CsvError(`${line}행 ${field}: 정수가 아님 (${v})`);
+  const n = Number(v);
+  if (n < 0) throw new CsvError(`${line}행 ${field}: 음수 (${v})`);
+  return n;
+}
+
+function intRequired(v: string | undefined, field: string, line: number): number {
+  const n = intOrNull(v, field, line);
+  if (n === null) throw new CsvError(`${line}행 ${field}: 값이 비어 있음`);
+  return n;
+}
+
+/** 수집 스크립트가 만든 마일리지 CSV를 읽는다. 잘못된 행이 있으면 어느 행인지 알려 주고 멈춘다 */
+export function parseMileageCsv(text: string): MileageRecord[] {
+  return rows(text).map((r, i) => {
+    const line = i + 2;
+    const smt = r.smtDivCd as SemesterCode;
+    if (!SEMESTERS.includes(smt)) throw new CsvError(`${line}행 smtDivCd: 알 수 없는 학기 코드 (${r.smtDivCd})`);
+    if (!r.course) throw new CsvError(`${line}행 course: 값이 비어 있음`);
+    const rec: MileageRecord = {
+      course: r.course.toUpperCase(),
+      section: r.section || "01",
+      syy: intRequired(r.syy, "syy", line),
+      smtDivCd: smt,
+      capacity: intRequired(r.capacity, "capacity", line),
+      applicants: intRequired(r.applicants, "applicants", line),
+      majorQuota: intOrNull(r.majorQuota, "majorQuota", line),
+      maxBid: intOrNull(r.maxBid, "maxBid", line),
+      minMlg: intOrNull(r.minMlg, "minMlg", line),
+      avgMlg: intOrNull(r.avgMlg, "avgMlg", line),
+      maxMlg: intOrNull(r.maxMlg, "maxMlg", line),
+    };
+    if (rec.minMlg !== null && rec.maxMlg !== null && rec.minMlg > rec.maxMlg) {
+      throw new CsvError(`${line}행: minMlg(${rec.minMlg})가 maxMlg(${rec.maxMlg})보다 큼`);
+    }
+    return rec;
+  });
+}
+
+export function parseCoursesCsv(text: string): Course[] {
+  return rows(text).map((r, i) => {
+    const line = i + 2;
+    if (!r.code || !r.name) throw new CsvError(`${line}행: code 또는 name 이 비어 있음`);
+    if (!CATEGORIES.includes(r.category as CourseCategory)) throw new CsvError(`${line}행 category: 알 수 없는 값 (${r.category})`);
+    if (!KINDS.includes(r.kind as CourseKind)) throw new CsvError(`${line}행 kind: 알 수 없는 값 (${r.kind})`);
+    const category = r.category as CourseCategory;
+    const kind = r.kind as CourseKind;
+    return {
+      code: r.code.toUpperCase(),
+      name: r.name,
+      category,
+      kind,
+      evaluation: r.evaluation ?? "",
+      credits: intRequired(r.credits, "credits", line),
+    };
+  });
+}
