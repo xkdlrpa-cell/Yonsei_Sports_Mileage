@@ -113,7 +113,18 @@ const URL = "https://underwood1.yonsei.ac.kr/com/lgin/SsoCtr/initExtPageWork.do?
   const rows = [...seen.entries()].sort((a, b) => a[0] - b[0]).map(([, r]) => r.join("\t"));
   fs.mkdirSync(outDir, { recursive: true });
   const file = path.join(outDir, `rows-${syy}-${smt}.txt`);
-  fs.writeFileSync(file, rows.join("\n") + "\n");
+  // 임시 파일에 먼저 쓰고, 화면 총건수와 읽은 행 수·번호가 맞을 때만 기존 파일을 바꾼다
+  const nums = [...seen.keys()].sort((a, b) => a - b);
+  const contiguous = nums.every((n, i) => n === i + 1);
+  const tmp = `${file}.partial`;
+  fs.writeFileSync(tmp, rows.join("\n") + "\n");
+  if (!total || String(rows.length) !== String(total) || !contiguous) {
+    console.error(`검증 실패: 총건수 ${total}, 읽은 행 ${rows.length}, 번호 연속 ${contiguous}. ${tmp} 를 확인하고 다시 실행`);
+    process.exit(1);
+  }
+  fs.renameSync(tmp, file);
   console.log(`총건수 ${total}, 읽은 행 ${rows.length} → ${file}`);
-  if (String(rows.length) !== String(total)) console.log("경고: 화면 총건수와 읽은 행 수가 다름");
-})();
+})().catch((e) => {
+  console.error(e.message);
+  process.exit(1);
+});

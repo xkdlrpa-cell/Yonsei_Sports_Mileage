@@ -106,7 +106,8 @@ def term_sequence(start_syy: int, start_smt: str, count: int) -> list[tuple[str,
     return out
 
 
-ADMITTED = "Y"  # 순위 응답의 mlgAppcsPrcesDivNm. 'Y' = 수강 확정(실측으로 판단, 위 설명 참고)
+ADMITTED = "Y"  # 순위 응답의 mlgAppcsPrcesDivNm. 수강편람 팝업의 열 이름이 '수강여부'다(2026-12-02 화면 확인)
+MIN_GROUP = 3  # 이보다 적은 인원의 최저·최고는 개인 값에 가까워 남기지 않는다
 PERSONAL_KEYS = ("stuno", "stdno", "nm", "name", "korNm", "engNm")
 
 
@@ -141,7 +142,8 @@ def aggregate_rank(rows: list[dict[str, Any]], capacity: Any, applicants: Any = 
     cutoff = None
     if cap and len(ranked) >= cap:
         cutoff = _int(ranked[cap - 1].get("mlgVal"))
-    admitted = [v for r in rows if str(r.get("mlgAppcsPrcesDivNm")) == ADMITTED for v in [_int(r.get("mlgVal"))] if v is not None]
+    admitted_rows = [r for r in rows if str(r.get("mlgAppcsPrcesDivNm")) == ADMITTED]
+    admitted = [v for r in admitted_rows for v in [_int(r.get("mlgVal"))] if v is not None]
     # 정원 초과 여부는 사이트와 같은 기준(마일리지 결과의 신청 인원 cnt)으로 판단한다. 없으면 순위 행 수
     appl = _int(applicants)
     if appl is None:
@@ -149,12 +151,32 @@ def aggregate_rank(rows: list[dict[str, Any]], capacity: Any, applicants: Any = 
     oversubscribed = bool(cap) and appl > (cap or 0)
     # 한두 명뿐인 처리 구분의 최저·최고는 사실상 개인 값이라 남기지 않는다
     for st in status.values():
-        if st["count"] < 3:
+        if st["count"] < MIN_GROUP:
             st["minMlg"] = st["maxMlg"] = None
+    cutoff_mlg = min(admitted) if oversubscribed and admitted else None
+    # 동점: 확정자 최저 마일리지와 같은 값을 쓴 전체 인원과 그중 확정된 인원
+    at_cut = [r for r in rows if cutoff_mlg is not None and _int(r.get("mlgVal")) == cutoff_mlg]
+    # 전공 여부(mjsbjYn, 화면 열 이름 '전공자/복수전공자(전공자정원포함여부)', 값 예: 'Y(Y)')별 확정자 최저. 3명 미만이면 숨김
+    def group_min(major: bool) -> tuple[int, int | None]:
+        grp = [r for r in admitted_rows if str(r.get("mjsbjYn") or "").upper().startswith("Y") == major]
+        vals = [v for r in grp for v in [_int(r.get("mlgVal"))] if v is not None]
+        return len(grp), (min(vals) if oversubscribed and len(vals) >= MIN_GROUP else None)
+
+    major_n, major_min = group_min(True)
+    other_n, other_min = group_min(False)
+    # 한 집단만 숨기면 전체 최저와 빼 보기로 숨긴 값이 드러날 수 있어, 둘 다 3명 이상일 때만 둘 다 남긴다
+    if major_n < MIN_GROUP or other_n < MIN_GROUP:
+        major_min = other_min = None
     return {
         "applicants": appl,
-        "admittedCount": len(admitted),
-        "cutoffMlg": min(admitted) if oversubscribed and admitted else None,
+        "admittedCount": len(admitted_rows),  # 마일리지 값이 비어 있는 확정 행도 인원에는 센다
+        "tiedAtCutoff": len(at_cut) if cutoff_mlg is not None else None,
+        "tiedAdmitted": sum(1 for r in at_cut if str(r.get("mlgAppcsPrcesDivNm")) == ADMITTED) if cutoff_mlg is not None else None,
+        "majorAdmitted": major_n,
+        "majorCutoffMlg": major_min,
+        "otherAdmitted": other_n,
+        "otherCutoffMlg": other_min,
+        "cutoffMlg": cutoff_mlg,
         "rows": len(rows),
         "rankZero": sum(1 for r in rows if (_int(r.get("mlgRank")) or 0) == 0),
         "fields": sorted({k for r in rows for k in r}),

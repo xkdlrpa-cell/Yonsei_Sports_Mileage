@@ -1,5 +1,5 @@
 import Papa from "papaparse";
-import type { Course, CourseCategory, CourseKind, MileageRecord, SemesterCode } from "./types";
+import type { Course, CourseCategory, CourseKind, MileageRecord, RankStats, SemesterCode } from "./types";
 
 const SEMESTERS: SemesterCode[] = ["10", "11", "20", "21"];
 const CATEGORIES: CourseCategory[] = ["전공필수", "전공선택", "전공기초", "기타"];
@@ -145,4 +145,90 @@ export function parseSectionNames(text: string): Record<string, string> {
     if (!out[key] || out[key].term <= term) out[key] = { term, name: r.name };
   }
   return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, v.name]));
+}
+
+/** 학기별 분반 이름. 키는 "학정번호-분반-연도-학기". 같은 분반이라도 학기마다 주제가 바뀌는 과목(UT세미나 등)에 쓴다 */
+export function parseTermTopics(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const r of rows(text)) out[`${r.course.toUpperCase()}-${r.section}-${r.syy}-${r.smtDivCd}`] = r.name;
+  return out;
+}
+
+/** 순위 집계 한 줄의 내부 규칙 검사. CSV와 Supabase 경로가 함께 쓴다. 문제가 있으면 설명을, 없으면 null */
+export function rankStatsProblem(s: RankStats): string | null {
+  if (s.admittedCount > s.rankRows) return "확정 인원이 순위 표 행 수보다 많음";
+  if (s.majorAdmitted + s.otherAdmitted !== s.admittedCount) return "전공+비전공 확정 인원이 전체와 다름";
+  if ((s.tiedAtCutoff === null) !== (s.tiedAdmitted === null)) return "동점 인원 두 칸 중 하나만 있음";
+  if (s.tiedAtCutoff !== null && s.tiedAdmitted !== null && (s.tiedAdmitted > s.tiedAtCutoff || s.tiedAdmitted < 1)) {
+    return `동점 확정 인원이 범위 밖 (${s.tiedAdmitted}/${s.tiedAtCutoff})`;
+  }
+  // 한 집단만 공개하면 전체 최저와 빼 보기로 다른 집단 개인 값이 드러날 수 있다. 둘 다 3명 이상일 때만 공개
+  if ((s.majorCutoffMlg !== null || s.otherCutoffMlg !== null) && (s.majorAdmitted < 3 || s.otherAdmitted < 3)) {
+    return "3명 미만 집단이 있는데 집단별 최저값이 들어 있음(개인 값 노출 방지)";
+  }
+  if ((s.majorCutoffMlg === null) !== (s.otherCutoffMlg === null)) return "집단별 최저는 둘 다 있거나 둘 다 없어야 함";
+  return null;
+}
+
+/** 순위 집계 CSV(collect_rank_stats.py 출력)를 읽는다. 키는 "학정번호-분반-연도-학기" */
+export function parseRankStatsCsv(text: string): Map<string, RankStats> {
+  const out = new Map<string, RankStats>();
+  rows(text).forEach((r, i) => {
+    const line = i + 2;
+    if (!r.course || !r.section || !r.syy || !r.smtDivCd) throw new CsvError(`${line}행: 과목·분반·학기 값이 비어 있음`);
+    const key = `${r.course.toUpperCase()}-${r.section}-${r.syy}-${r.smtDivCd}`;
+    if (out.has(key)) throw new CsvError(`${line}행: 같은 과목·분반·학기가 중복됨 (${key})`);
+    const s: RankStats = {
+      rankRows: intRequired(r.rankRows, "rankRows", line),
+      admittedCount: intRequired(r.admittedCount, "admittedCount", line),
+      cutoffMlg: intOrNull(r.cutoffMlg, "cutoffMlg", line),
+      tiedAtCutoff: intOrNull(r.tiedAtCutoff, "tiedAtCutoff", line),
+      tiedAdmitted: intOrNull(r.tiedAdmitted, "tiedAdmitted", line),
+      majorAdmitted: intRequired(r.majorAdmitted, "majorAdmitted", line),
+      majorCutoffMlg: intOrNull(r.majorCutoffMlg, "majorCutoffMlg", line),
+      otherAdmitted: intRequired(r.otherAdmitted, "otherAdmitted", line),
+      otherCutoffMlg: intOrNull(r.otherCutoffMlg, "otherCutoffMlg", line),
+      checkedOn: r.checkedOn ?? "",
+    };
+    const problem = rankStatsProblem(s);
+    if (problem) throw new CsvError(`${line}행: ${problem}`);
+    out.set(key, s);
+  });
+  return out;
+}
+
+/**
+ * 마일리지 결과에 순위 집계와 학기별 분반 이름을 붙인다.
+ * 순위 집계가 결과에 없는 과목·학기를 가리키면 멈춘다(파일 짝이 틀린 것).
+ * 한 행의 확정자 최저가 순위 집계와 맞지 않으면 사이트 전체를 멈추지 않고 그 행의 집계를 버린 뒤 rankMismatch 로 표시한다.
+ */
+export function attachExtras(
+  records: MileageRecord[],
+  rank: Map<string, RankStats>,
+  topics: Record<string, string>,
+): MileageRecord[] {
+  const keys = new Set(records.map((r) => `${r.course}-${r.section}-${r.syy}-${r.smtDivCd}`));
+  for (const k of rank.keys()) if (!keys.has(k)) throw new CsvError(`순위 집계 ${k}: 마일리지 결과에 없는 과목·학기`);
+  return records.map((r) => {
+    const key = `${r.course}-${r.section}-${r.syy}-${r.smtDivCd}`;
+    const s = rank.get(key) ?? null;
+    const mismatch =
+      !!s && ((r.cutoffMlg === null) !== (s.tiedAtCutoff === null) || (s.cutoffMlg != null && s.cutoffMlg !== r.cutoffMlg));
+    return { ...r, rank: mismatch ? null : s, rankMismatch: mismatch, topic: topics[key] ?? null };
+  });
+}
+
+/** 개설 목록의 가장 최근 학기와 그 학기에 열린 학정번호 */
+export function latestOffered(text: string): { syy: number; smtDivCd: SemesterCode; codes: string[] } | null {
+  const list = rows(text);
+  if (!list.length) return null;
+  const order: Record<string, number> = { "10": 1, "11": 2, "20": 3, "21": 4 };
+  const rank = (r: Record<string, string>) => Number(r.syy) * 10 + (order[r.smtDivCd] ?? 0);
+  const best = Math.max(...list.map(rank));
+  const top = list.filter((r) => rank(r) === best);
+  return {
+    syy: Number(top[0].syy),
+    smtDivCd: top[0].smtDivCd as SemesterCode,
+    codes: [...new Set(top.map((r) => r.course.toUpperCase()))],
+  };
 }
