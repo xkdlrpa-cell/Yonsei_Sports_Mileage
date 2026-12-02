@@ -1,5 +1,6 @@
 export const revalidate = 3600;
 
+import Link from "next/link";
 import { loadDataset } from "@/lib/data";
 import { compareTerm, recordStatus, summarizeCourses, termLabel } from "@/lib/mileage";
 import CourseBrowser, { type CourseRow } from "./CourseBrowser";
@@ -63,6 +64,9 @@ export default async function Home() {
             {collectedOn && `, 수집일 ${collectedOn}`}입니다.
           </>
         )}
+      </p>
+      <p className="plan-entry small">
+        무엇을 들어야 할지부터 정해야 한다면 <Link href="/plan">내 전공 이수계획</Link>에서 남은 전공요건과 후보 과목을 볼 수 있습니다.
       </p>
       <CourseBrowser rows={rows} offeredLabel={offeredLabel} />
     </>

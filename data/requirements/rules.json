@@ -1,0 +1,223 @@
+{
+  "schema": 1,
+  "note": "전공 이수요건 규칙. 규정이 바뀌면 기존 세트를 고치지 말고 version을 올린 새 세트를 추가한다. 출처를 직접 읽어 확인한 내용만 넣는다.",
+  "sources": [
+    {
+      "id": "sis-grad-2022-2026",
+      "title": "22-26학번 졸업요건 (첨부: 22학번-26학번_졸업요건.pdf)",
+      "url": "https://sportindustrystudies.yonsei.ac.kr/ysis/college/college04.do?mode=view&articleNo=449409",
+      "publisher": "연세대학교 스포츠응용산업학과 졸업요건 게시판",
+      "postedOn": "2025-06-25",
+      "updatedOn": "2026-09-04",
+      "checkedOn": "2026-12-02",
+      "howChecked": "게시글과 첨부 PDF의 텍스트를 읽어 확인. PDF 표가 열 순서가 섞여 추출되어, 숫자는 일반학생·체육특기자 구분이 맞는지 원본 표와 한 번 더 대조해야 한다."
+    },
+    {
+      "id": "sis-notice-220796",
+      "title": "(26.06.15. 수정) 개론수업 안내/창의협동실기 신설/졸업요건 성적표 출력 방법/영어성적 제출 기간 및 인정시험/전공실기 교과목명 변경/졸업실기 CPR 추가",
+      "url": "https://sportindustrystudies.yonsei.ac.kr/ysis/college/college04.do?articleNo=220796&mode=view",
+      "publisher": "연세대학교 스포츠응용산업학과 졸업요건 게시판",
+      "postedOn": "2025-02-24",
+      "updatedOn": "2026-06-15",
+      "checkedOn": "2026-12-02",
+      "howChecked": "게시글 본문을 읽어 확인."
+    },
+    {
+      "id": "handbook-ped-2026",
+      "title": "연세포탈 학부 수강편람 2026-1·2026-2 교육과학대학 체육교육학전공 개설 목록",
+      "url": "https://underwood1.yonsei.ac.kr/com/lgin/SsoCtr/initExtPageWork.do?link=handbList&locale=ko",
+      "publisher": "연세대학교 학부 수강편람",
+      "postedOn": null,
+      "updatedOn": null,
+      "checkedOn": "2026-12-02",
+      "howChecked": "수강편람 화면 조회 결과에서 인정 PED 과목의 학점(모두 3학점), 대상 학년, 2026년 개설 학기를 확인. 2026년 이전 개설 이력은 받지 않았다."
+    }
+  ],
+  "requirementSets": [
+    {
+      "id": "sis-major-2022-2026-general-single",
+      "version": 1,
+      "label": "22~26학번 일반학생 단일전공 전공요건",
+      "entryYears": [
+        2022,
+        2026
+      ],
+      "studentType": "general",
+      "majorType": "single",
+      "autoEvaluate": true,
+      "sources": [
+        "sis-grad-2022-2026",
+        "sis-notice-220796",
+        "handbook-ped-2026"
+      ],
+      "majorTotal": 57,
+      "requirements": [
+        {
+          "id": "foundation",
+          "label": "전공기초",
+          "minCredits": 3,
+          "requiredCourses": [
+            "SLS1201"
+          ],
+          "courses": [
+            "SLS1201"
+          ],
+          "source": "sis-grad-2022-2026",
+          "note": "스포츠응용산업학개론"
+        },
+        {
+          "id": "practical",
+          "label": "전공실기",
+          "minCredits": 2,
+          "requiredCourses": [
+            "SLS4102",
+            "SLS4202"
+          ],
+          "courses": [
+            "SLS4102",
+            "SLS4202"
+          ],
+          "source": "sis-grad-2022-2026",
+          "note": "졸업실기, 스포츠응용산업전공실습(옛 이름 스포츠응용산업인턴쉽)"
+        },
+        {
+          "id": "elective",
+          "label": "전공선택",
+          "minCredits": 52,
+          "requiredCourses": [],
+          "courses": [
+            "PED2202",
+            "PED2402",
+            "PED2204",
+            "PED3211"
+          ],
+          "prefixes": [
+            "SLS"
+          ],
+          "source": "sis-grad-2022-2026",
+          "note": "학정번호 SLS로 시작하는 모든 과목(이론·실기 구분 없음)과 체육교육학과 개설 인정 과목 4개"
+        }
+      ],
+      "extraCourses": [
+        {
+          "code": "PED2202",
+          "name": "운동생리학(1)",
+          "credits": 3,
+          "source": "handbook-ped-2026",
+          "grades": [
+            1
+          ],
+          "terms": [
+            "2026-2학기"
+          ]
+        },
+        {
+          "code": "PED2402",
+          "name": "운동생리학(2)",
+          "credits": 3,
+          "source": "handbook-ped-2026",
+          "grades": [
+            2
+          ],
+          "terms": [
+            "2026-1학기"
+          ]
+        },
+        {
+          "code": "PED2204",
+          "name": "해부학적기능학",
+          "credits": 3,
+          "source": "handbook-ped-2026",
+          "grades": [
+            2
+          ],
+          "terms": [
+            "2026-1학기"
+          ]
+        },
+        {
+          "code": "PED3211",
+          "name": "근골격구조학",
+          "credits": 3,
+          "source": "handbook-ped-2026",
+          "grades": [
+            1
+          ],
+          "terms": [
+            "2026-1학기",
+            "2026-2학기"
+          ]
+        }
+      ],
+      "nonCourse": [
+        {
+          "id": "grad-practical-pass",
+          "label": "졸업실기 종목 패스",
+          "detail": "수영·보디빌딩·골프 중 2과목 패스 시 졸업실기 성적 부여",
+          "source": "sis-grad-2022-2026"
+        },
+        {
+          "id": "cpr",
+          "label": "CPR 교육 이수증 제출",
+          "detail": "졸업실기에 CPR(심폐소생술)이 추가되어 교육 이수증 제출이 필수",
+          "source": "sis-notice-220796"
+        },
+        {
+          "id": "english",
+          "label": "공인영어성적 제출",
+          "detail": "TOEIC 750, New TEPS 300, TOEFL iBT 85, IELTS 6.0 중 하나(취득일부터 5년 유효). 매 학기 말까지 연세포탈 학과비교과요건자료제출 메뉴로 온라인 제출",
+          "source": "sis-grad-2022-2026"
+        }
+      ]
+    },
+    {
+      "id": "sis-major-2022-2026-athlete-single",
+      "version": 1,
+      "label": "22~26학번 체육특기자 단일전공 전공요건",
+      "entryYears": [
+        2022,
+        2026
+      ],
+      "studentType": "athlete",
+      "majorType": "single",
+      "autoEvaluate": false,
+      "disabledReason": "필수교양과 전공을 교차인정받으면 그 학점만큼 전공을 더 들어야 하는 규칙, 운동부 중단 시점에 따라 일반학생 요건으로 바뀌는 규칙을 아직 검증하지 않았습니다.",
+      "sources": [
+        "sis-grad-2022-2026"
+      ],
+      "majorTotal": 57,
+      "requirements": [
+        {
+          "id": "foundation",
+          "label": "전공기초",
+          "minCredits": 3,
+          "requiredCourses": [
+            "SLS1201"
+          ],
+          "courses": [
+            "SLS1201"
+          ],
+          "source": "sis-grad-2022-2026"
+        },
+        {
+          "id": "elective",
+          "label": "전공선택",
+          "minCredits": 54,
+          "requiredCourses": [],
+          "courses": [
+            "PED2804",
+            "PED2802",
+            "PED2805",
+            "PED1804"
+          ],
+          "prefixes": [
+            "SLS"
+          ],
+          "source": "sis-grad-2022-2026"
+        }
+      ],
+      "extraCourses": [],
+      "nonCourse": []
+    }
+  ]
+}

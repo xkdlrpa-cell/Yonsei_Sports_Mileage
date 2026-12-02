@@ -101,6 +101,79 @@ for (const [label, viewport] of [["모바일", { width: 375, height: 800 }], ["P
     assert.ok(await page.evaluate(() => document.activeElement?.tagName === "A"), "Tab 으로 과목 링크에 닿지 못함");
   });
 
+  // 내 전공 이수계획
+  await check(`${label}: 이수계획 — 입력 전에는 미충족이 아니라 입력 전`, async () => {
+    await page.goto(BASE + "/plan", { waitUntil: "networkidle" });
+    await page.evaluate(() => localStorage.clear());
+    await page.reload({ waitUntil: "networkidle" });
+    await page.selectOption("#entry-year", "2024");
+    await page.getByLabel("일반학생").check();
+    await page.getByLabel("단일전공").check();
+    assert.equal(await page.locator(".verdict.v-empty").count(), 4);
+    assert.equal(await page.locator(".verdict.v-unmet").count(), 0);
+  });
+
+  await check(`${label}: 이수계획 — 과목을 넣으면 요건별 판정, 수강 중은 충족에 안 들어감`, async () => {
+    await page.fill("#course-search", "개론");
+    await page.getByRole("button", { name: /스포츠응용산업학개론 SLS1201 추가/ }).click();
+    await page.fill("#course-search", "SLS4102");
+    await page.getByRole("button", { name: /졸업실기 SLS4102 추가/ }).click();
+    await page.getByRole("group", { name: "졸업실기 이수 상태" }).getByRole("button", { name: "수강 중" }).click();
+    const verdicts = await page.locator(".req-list .verdict").allInnerTexts();
+    assert.deepEqual(verdicts, ["충족", "미충족", "미충족", "미충족"]);
+    assert.ok((await page.locator(".req-list").innerText()).includes("수강 중 1학점"));
+  });
+
+  await check(`${label}: 이수계획 — 체육특기자·2027학번은 자동 판정 안 함(확인 필요)`, async () => {
+    await page.getByLabel("체육특기자").check();
+    assert.equal(await page.locator(".req-list").count(), 0);
+    assert.ok((await page.getByRole("status").first().innerText()).includes("확인 필요"));
+    await page.getByLabel("일반학생").check();
+    await page.selectOption("#entry-year", "2027");
+    assert.equal(await page.locator(".req-list").count(), 0);
+    await page.selectOption("#entry-year", "2024");
+  });
+
+  await check(`${label}: 이수계획 — 저장을 켤 때만 이 브라우저에 남고, 서버로 보내지 않음`, async () => {
+    const posts = [];
+    page.on("request", (r) => r.method() !== "GET" && posts.push(r.url()));
+    assert.equal(await page.evaluate(() => localStorage.length), 0);
+    await page.getByLabel("이 기기(브라우저)에 저장").check();
+    await page.reload({ waitUntil: "networkidle" });
+    assert.equal(await page.locator(".entry-list li").count(), 2);
+    await page.getByLabel("이 기기(브라우저)에 저장").uncheck();
+    assert.equal(await page.evaluate(() => localStorage.length), 0);
+    assert.deepEqual(posts, []);
+    assert.ok(!page.url().includes("SLS"), "URL 에 이수 과목이 들어감");
+  });
+
+  await check(`${label}: 이수계획 — 학기별·연도별로 묶고 거르기`, async () => {
+    await page.getByRole("button", { name: "학기별" }).click();
+    const sums = await page.locator(".cand-group > summary b").allInnerTexts();
+    assert.ok(sums.includes("1학기에 열린 과목") && sums.includes("2학기에 열린 과목"), sums.join());
+    await page.selectOption("#sem-filter", "1");
+    await page.selectOption("#year-filter", "2026");
+    assert.deepEqual(await page.locator(".cand-group > summary b").allInnerTexts(), ["1학기에 열린 과목"]);
+    await page.getByRole("button", { name: "연도별" }).click();
+    assert.deepEqual(await page.locator(".cand-group > summary b").allInnerTexts(), ["2026년에 열린 과목"]);
+    await page.selectOption("#sem-filter", "all");
+    await page.selectOption("#year-filter", "all");
+    await page.getByRole("button", { name: "학년별" }).click();
+  });
+
+  await check(`${label}: 이수계획 — 후보 과목에서 과거 마일리지 기록으로 이동`, async () => {
+    await page.locator(".cand-list a").first().click();
+    await page.waitForURL(/\/courses\/SLS/);
+  });
+
+  await check(`${label}: 이수계획 접근성(axe) 심각·치명 위반 없음, 가로 스크롤 없음`, async () => {
+    await page.goto(BASE + "/plan", { waitUntil: "networkidle" });
+    const { violations } = await new AxeBuilder({ page }).analyze();
+    const bad = violations.filter((v) => v.impact === "serious" || v.impact === "critical");
+    assert.deepEqual(bad.map((v) => v.id), []);
+    assert.ok(!(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)));
+  });
+
   await check(`${label}: 화면 오류 없음`, async () => assert.deepEqual(errors, []));
 }
 
