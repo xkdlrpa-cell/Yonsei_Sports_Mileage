@@ -249,6 +249,21 @@ class SnippetTest(unittest.TestCase):
         self.assertTrue(any("마일" in s for s in snippets))
 
 
+class DoneKeyTest(unittest.TestCase):
+    def test_new_term_invalidates_done(self):
+        import tempfile
+
+        import collect_cutoffs
+
+        with tempfile.TemporaryDirectory() as d:
+            cat = Path(d) / "c.csv"
+            cat.write_text("syy,smtDivCd,course,section,lab\n2026,20,A,01,00\n2026,10,A,01,00\n", encoding="utf-8")
+            old = collect_cutoffs.done_key("A-01-00", collect_cutoffs.latest_term(cat))
+            self.assertEqual(old, "A-01-00@2026-20")
+            cat.write_text(cat.read_text(encoding="utf-8") + "2027,10,A,01,00\n", encoding="utf-8")
+            self.assertNotEqual(collect_cutoffs.done_key("A-01-00", collect_cutoffs.latest_term(cat)), old)
+
+
 class PublicRowTest(unittest.TestCase):
     def test_small_applicants_blanked(self):
         from probe_handbook import public_row

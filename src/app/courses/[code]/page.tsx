@@ -17,7 +17,7 @@ const shortTerm = (t: TermKey) =>
 /** 차트에는 검증이 끝난 확정자 최저만 그린다(검증 필요·잠정 값은 표에서만) */
 const shownCutoff = (r: MileageRecord) => (recordStatus(r).kind === "cutoff" ? r.cutoffMlg : null);
 
-function TrendChart({ terms, rows }: { terms: TermKey[]; rows: MileageRecord[] }) {
+function TrendChart({ terms, rows, offered }: { terms: TermKey[]; rows: MileageRecord[]; offered: (t: TermKey) => boolean | null }) {
   if (rows.length === 0) return <p className="muted">이 분반은 기록이 없습니다.</p>;
   if (terms.length < 2) return <p className="muted">추이를 그리려면 학기가 2개 이상 필요합니다.</p>;
   const at = terms.map((t) => rows.find((r) => compareTerm(r, t) === 0) ?? null);
@@ -73,7 +73,10 @@ function TrendChart({ terms, rows }: { terms: TermKey[]; rows: MileageRecord[] }
             {shortTerm(terms[i])}
           </text>
           {!r && (
-            <text x={x(i)} y={H - 4} fontSize="12" textAnchor="middle" fill="var(--muted)">미개설</text>
+            <text x={x(i)} y={H - 4} fontSize="12" textAnchor="middle" fill="var(--muted)">
+              {/* 개설 목록에 있는데 결과가 없으면 미개설이 아니다(신청 없음·마일리지 미적용·미확인) */}
+              {offered(terms[i]) ? "결과 없음" : "미개설"}
+            </text>
           )}
           {r && shownCutoff(r) === null && (
             <text x={x(i)} y={H - 4} fontSize="12" textAnchor="middle" fill="var(--muted)">
@@ -135,7 +138,8 @@ export default async function CoursePage({
   const { code: raw } = await params;
   const code = raw.toUpperCase();
   const { section: wanted } = await searchParams;
-  const { courses, records, sectionNames } = await loadDataset();
+  const { courses, records, sectionNames, offerings } = await loadDataset();
+  const offeringSet = offerings ? new Set(offerings) : null;
   const course = courses.find((c) => c.code === code);
   const all = courseTrend(records, code);
   if (!course && all.length === 0) notFound();
@@ -200,7 +204,11 @@ export default async function CoursePage({
         <>
           <h2>학기별 추이</h2>
           <div className="card chart">
-            <TrendChart terms={terms} rows={rows} />
+            <TrendChart
+              terms={terms}
+              rows={rows}
+              offered={(t) => (offeringSet ? offeringSet.has(`${code}-${section}-${t.syy}-${t.smtDivCd}`) : null)}
+            />
             <div className="legend">
               <span><i style={{ background: "var(--brand)" }} />평균(신청자 전체)</span>
               <span><i className="dash" />확정자 최저(정원 초과 학기만)</span>

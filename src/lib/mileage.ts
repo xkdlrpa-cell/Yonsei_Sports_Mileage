@@ -38,6 +38,8 @@ export interface CourseSummary {
   /** 최근 학기 평균 마일리지 - 같은 분반이 직전에 열린 학기의 평균 마일리지 (둘 다 있을 때만).
    *  직전 개설 학기는 바로 앞 학기가 아닐 수 있다(1학기만 열리는 과목은 1년 전). */
   avgChange: number | null;
+  /** 직전 개설 학기와 주제(학기별 교과목명)가 달라 평균 변화를 계산하지 않았으면 true */
+  topicChanged: boolean;
 }
 
 /** 과목별 최근 학기 요약. 최근 학기에 분반이 여럿이면 경쟁률이 가장 높은 분반을 대표로 쓴다 */
@@ -57,10 +59,14 @@ export function summarizeCourses(records: MileageRecord[]): CourseSummary[] {
       (competitionRate(r) ?? -1) > (competitionRate(best) ?? -1) ? r : best,
     );
     const prev = sorted.filter((r) => compareTerm(r, latest) < 0 && r.section === latest.section).pop();
+    // 주제가 바뀐 분반끼리는 다른 수업이므로 비교하지 않는다(상세 차트와 같은 기준)
+    const topicChanged = !!prev && !sameTopic(prev.topic, latest.topic);
     const avgChange =
-      prev && prev.avgMlg !== null && latest.avgMlg !== null ? Math.round((latest.avgMlg - prev.avgMlg) * 10) / 10 : null;
+      prev && !topicChanged && prev.avgMlg !== null && latest.avgMlg !== null
+        ? Math.round((latest.avgMlg - prev.avgMlg) * 10) / 10
+        : null;
     const terms = new Set(sorted.map((r) => `${r.syy}-${r.smtDivCd}`)).size;
-    out.push({ course, latest, latestRate: competitionRate(latest), terms, avgChange });
+    out.push({ course, latest, latestRate: competitionRate(latest), terms, avgChange, topicChanged });
   }
   return out.sort((a, b) => (b.latestRate ?? -1) - (a.latestRate ?? -1) || a.course.localeCompare(b.course));
 }
@@ -89,7 +95,8 @@ export function priorityNote(r: Pick<MileageRecord, "rank">): string | null {
  * - 신청 0: "신청 없음"
  * - 정원 초과 + 확정자 최저 있음: 그 숫자
  * - 정원 초과인데 순위 집계 없음: "확인 필요"
- * - 정원 이하: "정원 미충족". 순위 자료에서 확정되지 않은 신청자가 있으면 "정원 미충족·미확정 N명"
+ * - 신청 < 정원: "정원 미충족", 신청 = 정원: "정원과 동일"(빈자리는 없지만 경쟁도 없었음).
+ *   순위 자료에서 확정되지 않은 신청자가 있으면 "…·미확정 N명"
  *   (마일리지와 다른 사유, 예를 들어 학점 초과나 시간 중복으로 빠졌을 수 있다)
  */
 export function recordStatus(
@@ -119,9 +126,11 @@ export function recordStatus(
   }
   if (rank && rank.admittedCount < Math.min(rank.rankRows, r.applicants)) {
     // 순위 표 인원과 신청 인원이 다르면 미확정 인원 수를 믿을 수 없어 숫자를 빼고 표시한다
-    const text = rank.rankRows === r.applicants ? `정원 미충족·미확정 ${r.applicants - rank.admittedCount}명` : "정원 미충족·미확정자 있음";
+    const base = r.applicants === r.capacity ? "정원과 동일" : "정원 미충족";
+    const text = rank.rankRows === r.applicants ? `${base}·미확정 ${r.applicants - rank.admittedCount}명` : `${base}·미확정자 있음`;
     return { kind: "open-unconfirmed", text, tie: null, warning: warnings[0] ?? null };
   }
+  if (r.applicants === r.capacity) return { kind: "open", text: "정원과 동일", tie: null, warning: warnings[0] ?? null };
   return { kind: "open", text: "정원 미충족", tie: null, warning: warnings[0] ?? null };
 }
 
@@ -159,7 +168,7 @@ export function shortStatus(st: RecordStatus): string {
       return "검증 필요";
     case "open":
     case "open-unconfirmed":
-      return "미충족";
+      return st.text.startsWith("정원과 동일") ? "정원 동일" : "미충족";
     case "no-capacity":
       return "정원 없음";
     case "no-applicants":

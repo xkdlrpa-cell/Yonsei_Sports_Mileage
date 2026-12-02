@@ -45,7 +45,7 @@ npm install
 cp .env.example .env.local   # Supabase를 쓸 때만 값 입력. 비워 두면 CSV로 동작
 ```
 
-Supabase를 쓸 때는 `supabase/migrations/0001_init.sql`을 적용한다. 공개 키로는 읽기만 되고(RLS), 모든 변경은 `audit_log`에 자동 기록된다.
+Supabase를 쓸 때는 `supabase/migrations/0001_init.sql`을 적용한다. 공개 키로는 읽기만 되고(RLS), 모든 변경은 `audit_log`에 자동 기록된다. 다만 Supabase 모드는 아직 지원하지 않는 것으로 본다. 분반 주제, 개설 목록(결과 없음/미개설 구분), 결과와 순위 집계의 숫자 대조가 CSV 모드에만 있다. 운영은 CSV 모드로 한다.
 
 ## 실행 명령
 
@@ -53,7 +53,7 @@ Supabase를 쓸 때는 `supabase/migrations/0001_init.sql`을 적용한다. 공�
 npm run dev        # http://localhost:3000
 npm test           # 규칙·CSV 검증 테스트(Vitest)
 npm run test:py    # 수집 스크립트 단위 테스트
-npm run test:e2e   # 화면 스모크 테스트(375px·PC). 서버를 먼저 띄우고 BASE_URL 지정, 브라우저는 npx playwright install chromium
+npm run test:e2e   # 화면 스모크 테스트(375px·PC, axe 접근성 검사 포함). 서버를 먼저 띄우고 BASE_URL 지정, 브라우저는 npx playwright install chromium
 npm run build
 npm run lint
 

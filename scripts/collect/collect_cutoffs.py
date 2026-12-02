@@ -5,7 +5,8 @@
 - 한 묶음은 probe 한 번(요청 상한 = 10 + 분반 수 × 17, 간격 2초). 묶음 사이에 pause 초 쉰다.
 - 어느 묶음이든 중단(403·429·5xx·상한·오류)되면 다음 묶음을 돌리지 않고 멈춘다. 재시도 없음.
 - 실행 전체의 요청 상한(--max-total, 기본 1000)을 넘기 전에 멈춘다.
-- 이미 끝난 분반은 data/mileage/done.txt 에 적어 두고 다시 실행하면 건너뛴다.
+- 이미 끝난 분반은 data/mileage/done.txt 에 '분반@최근학기'로 적어 두고 다시 실행하면 건너뛴다.
+  개설 목록에 새 학기가 들어오면 키가 바뀌어 모든 분반을 다시 받는다(과거 학기 결과도 함께 갱신된다).
 """
 
 from __future__ import annotations
@@ -29,6 +30,22 @@ def section_codes(catalog: Path) -> list[str]:
         for r in csv.DictReader(f):
             seen[f"{r['course']}-{r['section']}-{r['lab']}"] = None
     return list(seen)
+
+
+def latest_term(catalog: Path) -> str:
+    """개설 목록의 가장 최근 학기(예: '2026-20'). 완료 기록의 키에 붙여, 새 학기 목록이 들어오면 모든 분반을 다시 받게 한다."""
+    order = {"10": 1, "11": 2, "20": 3, "21": 4}
+    with catalog.open(encoding="utf-8") as f:
+        terms = {(int(r["syy"]), r["smtDivCd"]) for r in csv.DictReader(f) if r.get("syy", "").strip()}
+    if not terms:
+        raise SystemExit(f"개설 목록에 학기가 없음: {catalog}")
+    y, smt = max(terms, key=lambda t: (t[0], order.get(t[1], 0)))
+    return f"{y}-{smt}"
+
+
+def done_key(code: str, term: str) -> str:
+    """완료 기록 키: 분반 + 그때의 최근 학기. 분반만 쓰면 다음 학기에 이미 받은 분반을 건너뛰어 새 결과가 빠진다."""
+    return f"{code}@{term}"
 
 
 def merge(run_dirs: list[Path], out: Path) -> int:
@@ -65,7 +82,8 @@ def main(argv: list[str] | None = None) -> int:
 
     done_file = Path(args.out).parent / "done.txt"
     done = set(done_file.read_text(encoding="utf-8").split()) if done_file.exists() else set()
-    todo = [c for c in section_codes(Path(args.catalog)) if c not in done]
+    term = latest_term(Path(args.catalog))
+    todo = [c for c in section_codes(Path(args.catalog)) if done_key(c, term) not in done]
     print(f"분반 {len(todo)}개 남음")
     used = 0
     for i in range(0, len(todo), args.batch):
@@ -84,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"묶음 {batch} 에서 중단됨. 결과를 합치지 않고 멈춤")
             return 1
         n = merge(new_dirs, Path(args.out))
-        done.update(batch)
+        done.update(done_key(c, term) for c in batch)
         done_file.write_text("\n".join(sorted(done)) + "\n", encoding="utf-8")
         print(f"[{min(i + args.batch, len(todo))}/{len(todo)}] 누적 {n}행")
         time.sleep(args.pause)

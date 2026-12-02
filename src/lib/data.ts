@@ -17,6 +17,8 @@ export interface Dataset {
   collectedOn: string | null;
   /** 개설 목록의 가장 최근 학기와 그 학기 개설 학정번호. 개설 목록이 없으면 null */
   offered: { syy: number; smtDivCd: SemesterCode; codes: string[] } | null;
+  /** 개설 목록에 있는 "학정번호-분반-연도-학기". 결과가 없을 때 미개설과 결과 없음을 가르는 데 쓴다. 모르면 null */
+  offerings: string[] | null;
 }
 
 const COLLECTED = {
@@ -48,11 +50,13 @@ async function loadCollected(): Promise<Dataset> {
     (await exists(COLLECTED.rank)) ? readFile(COLLECTED.rank, "utf-8") : Promise.resolve(""),
   ]);
   const stats = rank ? parseRankStatsCsv(rank) : new Map();
+  const topics = parseTermTopics(catalog);
   const dates = [...stats.values()].map((s) => s.checkedOn).filter(Boolean).sort();
   return {
     source: "collected-csv",
     courses: parseCatalogCsv(catalog),
-    records: attachExtras(parseMileageCsv(mileage), stats, parseTermTopics(catalog)),
+    records: attachExtras(parseMileageCsv(mileage), stats, topics),
+    offerings: Object.keys(topics),
     sectionNames: parseSectionNames(catalog),
     collectedOn: dates[dates.length - 1] ?? null,
     offered: latestOffered(catalog),
@@ -72,6 +76,7 @@ async function loadCsv(): Promise<Dataset> {
     sectionNames: {},
     collectedOn: null,
     offered: null,
+    offerings: null,
   };
 }
 
@@ -132,6 +137,7 @@ async function loadSupabase(): Promise<Dataset> {
     sectionNames: {},
     collectedOn: null,
     offered: null,
+    offerings: null,
     courses: c.data as Course[],
     records: mRows.map((r) => {
       const rank =

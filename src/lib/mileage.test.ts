@@ -61,6 +61,16 @@ describe("학기 상태(확정자 최저)", () => {
   it("정원 초과인데 값 없음 → 확인 필요", () => {
     expect(recordStatus({ applicants: 19, capacity: 10, cutoffMlg: null }).text).toBe("확인 필요");
   });
+  it("신청 = 정원은 정원과 동일(정원 미충족 아님)", () => {
+    expect(recordStatus({ applicants: 20, capacity: 20, cutoffMlg: null }).text).toBe("정원과 동일");
+    expect(recordStatus({ applicants: 19, capacity: 20, cutoffMlg: null }).text).toBe("정원 미충족");
+  });
+  it("주제 경계: 둘 다 없으면 같은 수업으로 보고, 한쪽만 있거나 다르면 끊음", () => {
+    expect(sameTopic(null, null)).toBe(true);
+    expect(sameTopic(null, "UT세미나(가)")).toBe(false);
+    expect(sameTopic("UT세미나(가)", "UT세미나(가)")).toBe(true);
+    expect(sameTopic("UT세미나(가)", "UT세미나(나)")).toBe(false);
+  });
   it("주제 비교는 띄어쓰기 무시", () => {
     expect(sameTopic("UT세미나(스포츠팬경험의탐색과이해)", "UT세미나(스포츠 팬 경험의 탐색과 이해)")).toBe(true);
     expect(sameTopic("UT세미나(가)", "UT세미나(나)")).toBe(false);
@@ -115,6 +125,12 @@ describe("과목 요약", () => {
     expect(first.avgChange).toBeNull(); // 02분반은 직전 학기 기록이 없다
     expect(first.terms).toBe(2);
     expect(second.course).toBe("EX2");
+  });
+  it("직전 개설 학기와 주제가 다르면 평균 변화를 계산하지 않음", () => {
+    const [s1] = summarizeCourses([rec({ syy: 2025, topic: "가", avgMlg: 10 }), rec({ syy: 2026, topic: "나", avgMlg: 20 })]);
+    expect([s1.avgChange, s1.topicChanged]).toEqual([null, true]);
+    const [s2] = summarizeCourses([rec({ syy: 2025, topic: "가", avgMlg: 10 }), rec({ syy: 2026, topic: "가", avgMlg: 20 })]);
+    expect([s2.avgChange, s2.topicChanged]).toEqual([10, false]);
   });
   it("추이는 학기 순", () => {
     expect(courseTrend(records, "EX1", "01").map((r) => r.smtDivCd)).toEqual(["10", "20"]);
