@@ -100,7 +100,9 @@ td.name-cell { white-space: normal; min-width: 180px; }
 .tag { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--brand-soft); color: var(--brand); margin-right: 4px; }
 .tag.limit { background: var(--warn-bg); color: var(--warn-text); font-weight: 600; }
 .limits { margin-top: 4px; }
-.tags-cell { width: 112px; max-width: 112px; }
+.tags-cell { width: 140px; max-width: 140px; white-space: normal; }
+.tags-cell .tag { white-space: nowrap; }
+.tags-cell .tag.limit { white-space: normal; word-break: keep-all; border-radius: 8px; }
 .tags-cell .tag { margin-bottom: 4px; }
 .tag.now { background: transparent; border: 1px solid var(--line); color: var(--muted); }
 .th-sub { display: block; font-weight: 400; font-size: 11px; }
