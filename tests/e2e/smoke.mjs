@@ -90,6 +90,16 @@ for (const [label, viewport] of [["모바일", { width: 375, height: 800 }], ["P
     assert.deepEqual(found, []);
   });
 
+  await check(`${label}: 연도·학기를 고르면 그 학기 기록으로 바뀌고, 폐강을 표시함`, async () => {
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.getByRole("combobox", { name: "연도", exact: true }).selectOption("2026");
+    await page.getByRole("combobox", { name: "학기", exact: true }).selectOption("10");
+    await page.getByRole("searchbox").fill("레크리에이션");
+    const main = await page.locator("main").innerText();
+    assert.match(main, /2026년 1학기 기준/);
+    assert.match(main, /폐강/);
+  });
+
   await check(`${label}: 키보드로 검색창 → 첫 과목 링크까지 이동`, async () => {
     await page.goto(BASE + "/", { waitUntil: "networkidle" });
     await page.getByRole("searchbox").focus();

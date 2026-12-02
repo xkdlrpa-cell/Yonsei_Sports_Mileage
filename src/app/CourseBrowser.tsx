@@ -225,11 +225,11 @@ export default function CourseBrowser({
                     {r.code}
                     {r.section && (topic && topic.section !== r.section ? ` · 수치는 ${r.section}분반 기준` : `-${r.section}`)}
                     {r.sections > 1 && ` · 분반 ${r.sections}개`}
+                    {r.grade !== null && ` · ${r.grade}학년`}
                   </div>
                 </td>
-                <td>
+                <td className="tags-cell">
                   <span className="tag">{r.category}</span>
-                  {r.grade !== null && <span className="tag now">{r.grade}학년</span>}
                   {r.offeredNow && offeredLabel && <span className="tag now">{offeredLabel} 개설</span>}
                   <Limits r={r} />
                 </td>
