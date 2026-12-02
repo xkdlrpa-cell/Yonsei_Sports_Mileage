@@ -70,7 +70,8 @@ export default async function Home() {
                 <div className="meta">
                   <span>{termLabel(s.latest)}</span>
                   <span>경쟁률 <b>{s.latestRate === null ? "–" : `${s.latestRate.toFixed(2)}:1`}</b></span>
-                  <span>평균 <b>{s.latest.avgMlg ?? "–"}</b> <Change value={s.avgChange} /></span>
+                  <span>평균 <b>{s.latest.avgMlg ?? "–"}</b></span>
+                  {s.avgChange !== null && <span>직전 개설 대비 <Change value={s.avgChange} /></span>}
                 </div>
               </Link>
             </li>

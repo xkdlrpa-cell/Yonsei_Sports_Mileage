@@ -54,7 +54,8 @@ CSV_HEADER = ["course", "section", "syy", "smtDivCd", *CSV_FIELDS]
 def robots_blocks(text: str, paths: list[str]) -> list[str]:
     """User-agent: * 묶음의 Disallow 규칙 중 우리가 부르는 경로에 걸리는 것을 돌려준다."""
     blocked: list[str] = []
-    applies = False
+    group_agents: list[str] = []
+    in_rules = False  # 규칙 줄이 나온 뒤 User-agent 가 오면 새 묶음
     for raw_line in text.splitlines():
         line = raw_line.split("#", 1)[0].strip()
         if ":" not in line:
@@ -62,9 +63,13 @@ def robots_blocks(text: str, paths: list[str]) -> list[str]:
         key, value = (x.strip() for x in line.split(":", 1))
         key = key.lower()
         if key == "user-agent":
-            applies = value == "*"
-        elif key == "disallow" and applies and value:
-            blocked += [f"{value} → {p}" for p in paths if p.startswith(value)]
+            if in_rules:
+                group_agents, in_rules = [], False
+            group_agents.append(value)
+        elif key in ("disallow", "allow"):
+            in_rules = True
+            if key == "disallow" and value and "*" in group_agents:
+                blocked += [f"{value} → {p}" for p in paths if p.startswith(value)]
     return blocked
 
 
@@ -134,7 +139,8 @@ def main(argv: list[str] | None = None) -> int:
         # 0. robots.txt: 우리가 부를 경로가 금지돼 있으면 바로 멈춘다
         r = client.get(f"{BASE_URL}/robots.txt")
         ctype = r.headers.get("Content-Type", "")
-        is_robots = r.status_code == 200 and "text/plain" in ctype
+        # 학교 서버는 없는 주소에도 200 + HTML 오류 페이지를 준다. HTML이 아니고 규칙 줄이 있으면 robots.txt로 본다
+        is_robots = r.status_code == 200 and "html" not in ctype.lower() and "user-agent" in r.text.lower()
         findings["robots"] = {"status": r.status_code, "content_type": ctype, "looks_like_robots": is_robots}
         if is_robots:
             out_dir.mkdir(parents=True, exist_ok=True)

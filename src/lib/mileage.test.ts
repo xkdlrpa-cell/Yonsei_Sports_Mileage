@@ -69,6 +69,9 @@ describe("과목 요약", () => {
 
 describe("CSV 검증", () => {
   const header = "course,section,syy,smtDivCd,capacity,applicants,majorQuota,maxBid,minMlg,avgMlg,maxMlg\n";
+  it("평균은 소수 허용", () => {
+    expect(parseMileageCsv(header + "EX1,01,2025,10,40,30,,,,22.5,\n")[0].avgMlg).toBe(22.5);
+  });
   it("빈 값은 null", () => {
     const [r] = parseMileageCsv(header + "ex1,01,2025,10,40,30,,,,,\n");
     expect(r.course).toBe("EX1");

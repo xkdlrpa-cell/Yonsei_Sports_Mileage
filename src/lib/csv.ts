@@ -29,6 +29,12 @@ function intOrNull(v: string | undefined, field: string, line: number): number |
   return n;
 }
 
+function numOrNull(v: string | undefined, field: string, line: number): number | null {
+  if (v === undefined || v === "") return null;
+  if (!/^\d+(\.\d+)?$/.test(v)) throw new CsvError(`${line}행 ${field}: 0 이상의 숫자가 아님 (${v})`);
+  return Number(v);
+}
+
 function intRequired(v: string | undefined, field: string, line: number): number {
   const n = intOrNull(v, field, line);
   if (n === null) throw new CsvError(`${line}행 ${field}: 값이 비어 있음`);
@@ -54,7 +60,7 @@ export function parseMileageCsv(text: string): MileageRecord[] {
       majorQuota: intOrNull(r.majorQuota, "majorQuota", line),
       maxBid: intOrNull(r.maxBid, "maxBid", line),
       minMlg: intOrNull(r.minMlg, "minMlg", line),
-      avgMlg: intOrNull(r.avgMlg, "avgMlg", line),
+      avgMlg: numOrNull(r.avgMlg, "avgMlg", line), // 평균은 소수일 수 있다
       maxMlg: intOrNull(r.maxMlg, "maxMlg", line),
     };
     if (rec.syy < 2000 || rec.syy > 2100) throw new CsvError(`${line}행 syy: 범위 밖 (${rec.syy})`);

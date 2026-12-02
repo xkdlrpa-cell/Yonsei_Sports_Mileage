@@ -58,7 +58,7 @@ export function summarizeCourses(records: MileageRecord[]): CourseSummary[] {
     );
     const prev = sorted.filter((r) => compareTerm(r, latest) < 0 && r.section === latest.section).pop();
     const avgChange =
-      prev && prev.avgMlg !== null && latest.avgMlg !== null ? latest.avgMlg - prev.avgMlg : null;
+      prev && prev.avgMlg !== null && latest.avgMlg !== null ? Math.round((latest.avgMlg - prev.avgMlg) * 10) / 10 : null;
     const terms = new Set(sorted.map((r) => `${r.syy}-${r.smtDivCd}`)).size;
     out.push({ course, latest, latestRate: competitionRate(latest), terms, avgChange });
   }

@@ -21,7 +21,7 @@ create table public.mileage_results (
   major_quota integer check (major_quota >= 0),
   max_bid integer check (max_bid >= 0),
   min_mlg integer check (min_mlg >= 0),
-  avg_mlg integer check (avg_mlg >= 0),
+  avg_mlg numeric(6,2) check (avg_mlg >= 0),
   max_mlg integer check (max_mlg >= 0),
   collected_at timestamptz not null default now(),
   primary key (course, section, syy, smt_div_cd),
@@ -37,7 +37,7 @@ create table public.audit_log (
   old_row jsonb,
   new_row jsonb,
   -- security definer 함수 안에서 current_user 는 함수 소유자가 되므로, 요청자의 JWT 역할을 남긴다
-  actor text default coalesce(nullif(current_setting('request.jwt.claim.role', true), ''), session_user),
+  actor text default coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', session_user),
   at timestamptz not null default now()
 );
 

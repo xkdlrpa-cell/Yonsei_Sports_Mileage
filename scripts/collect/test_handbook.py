@@ -63,6 +63,10 @@ class RobotsTest(unittest.TestCase):
         txt = "User-agent: Googlebot\nDisallow: /\n\nUser-agent: *\nDisallow: /sch/\nDisallow:\n"
         self.assertEqual(robots_blocks(txt, ["/sch/a.do", "/ui/x.js"]), ["/sch/ → /sch/a.do"])
 
+    def test_multiple_agents_share_group(self):
+        txt = "User-agent: *\nUser-agent: foo\nDisallow: /sch/\n"
+        self.assertEqual(robots_blocks(txt, ["/sch/a.do"]), ["/sch/ → /sch/a.do"])
+
     def test_empty_disallow_allows_all(self):
         self.assertEqual(robots_blocks("User-agent: *\nDisallow:\n", ["/sch/a.do"]), [])
 
