@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CsvError, parseCoursesCsv, parseMileageCsv } from "./csv";
-import { compareTerm, competitionRate, courseTrend, isOversubscribed, summarizeCourses, termLabel } from "./mileage";
+import { compareTerm, competitionRate, courseTrend, cutoffText, isOversubscribed, summarizeCourses, termLabel } from "./mileage";
 import type { MileageRecord } from "./types";
 
 const rec = (o: Partial<MileageRecord>): MileageRecord => ({
@@ -17,6 +17,7 @@ const rec = (o: Partial<MileageRecord>): MileageRecord => ({
   minMlg: 10,
   avgMlg: 20,
   maxMlg: 36,
+  cutoffMlg: null,
   ...o,
 });
 
@@ -46,6 +47,14 @@ describe("경쟁률", () => {
   });
 });
 
+describe("커트라인 표시", () => {
+  it("값이 있으면 숫자, 미달이면 미달, 초과인데 없으면 –", () => {
+    expect(cutoffText({ applicants: 19, capacity: 10, cutoffMlg: 6 })).toBe("6");
+    expect(cutoffText({ applicants: 5, capacity: 10, cutoffMlg: null })).toBe("미달");
+    expect(cutoffText({ applicants: 19, capacity: 10, cutoffMlg: null })).toBe("–");
+  });
+});
+
 describe("과목 요약", () => {
   const records = [
     rec({ syy: 2025, smtDivCd: "20", avgMlg: 24 }),
@@ -71,10 +80,14 @@ describe("CSV 검증", () => {
   const header = "course,section,syy,smtDivCd,capacity,applicants,majorQuota,maxBid,minMlg,avgMlg,maxMlg\n";
   it("탐색 스크립트 출력 형식(추가 열 majorQuotaFlag, 소수 평균)을 읽음", () => {
     const text =
-      "course,section,syy,smtDivCd,capacity,applicants,majorQuota,maxBid,minMlg,avgMlg,maxMlg,majorQuotaFlag\n" +
-      "SLS2002,01,2026,20,10,19,0,36,1,11.11,32,N\n";
+      "course,section,syy,smtDivCd,capacity,applicants,majorQuota,maxBid,minMlg,avgMlg,maxMlg,cutoffMlg,majorQuotaFlag\n" +
+      "SLS2002,01,2026,20,10,19,0,36,1,11.11,32,,N\n";
     const [r] = parseMileageCsv(text);
-    expect([r.capacity, r.applicants, r.majorQuota, r.avgMlg, r.maxMlg]).toEqual([10, 19, 0, 11.11, 32]);
+    expect([r.capacity, r.applicants, r.majorQuota, r.avgMlg, r.maxMlg, r.cutoffMlg]).toEqual([10, 19, 0, 11.11, 32, null]);
+  });
+  it("커트라인 열(2026-12-02 실측 SLS2002 2026-2 = 6)", () => {
+    const text = "course,section,syy,smtDivCd,capacity,applicants,cutoffMlg\nSLS2002,01,2026,20,10,19,6\n";
+    expect(parseMileageCsv(text)[0].cutoffMlg).toBe(6);
   });
   it("평균은 소수 허용", () => {
     expect(parseMileageCsv(header + "EX1,01,2025,10,40,30,,,,22.5,\n")[0].avgMlg).toBe(22.5);

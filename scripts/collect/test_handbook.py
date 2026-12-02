@@ -81,8 +81,14 @@ class AggregateRankTest(unittest.TestCase):
         ]
         a = aggregate_rank(rows, "2")
         self.assertEqual((a["rankCutoffMlg"], a["tiesAtCutoff"], a["rankZero"]), (12, 2, 1))
+        self.assertEqual((a["admittedCount"], a["cutoffMlg"]), (0, None))  # 'Y' 없음
         self.assertEqual(a["status"]["A"], {"count": 2, "minMlg": 12, "maxMlg": 36})
         self.assertEqual(a["personalFieldsSeen"], [])
+
+    def test_admitted_cutoff(self):
+        rows = [{"mlgRank": str(i), "mlgVal": v, "mlgAppcsPrcesDivNm": f} for i, (v, f) in enumerate([("30", "Y"), ("6", "Y"), ("6", ""), ("1", "")], 1)]
+        self.assertEqual(aggregate_rank(rows, "2")["cutoffMlg"], 6)
+        self.assertIsNone(aggregate_rank(rows[:2], "5")["cutoffMlg"])  # 미달
 
     def test_undersubscribed_has_no_cutoff(self):
         self.assertIsNone(aggregate_rank([{"mlgRank": "1", "mlgVal": "3"}], "10")["rankCutoffMlg"])
@@ -96,7 +102,7 @@ class CsvRowTest(unittest.TestCase):
         row = to_csv_row(CourseKey.parse("SPO1-01-00"), "2026", "20", {"atnlcPercpCnt": 40, "cnt": 55, "minMlg": None, "mjrprPercpCnt": "15(Y)"})
         self.assertEqual(
             list(row),
-            ["course", "section", "syy", "smtDivCd", "capacity", "applicants", "majorQuota", "maxBid", "minMlg", "avgMlg", "maxMlg", "majorQuotaFlag"],
+            ["course", "section", "syy", "smtDivCd", "capacity", "applicants", "majorQuota", "maxBid", "minMlg", "avgMlg", "maxMlg", "majorQuotaFlag", "cutoffMlg"],
         )
         self.assertEqual((row["majorQuota"], row["majorQuotaFlag"]), ("15", "Y"))
         self.assertEqual((row["course"], row["section"], row["capacity"], row["minMlg"]), ("SPO1", "01", 40, ""))
@@ -155,7 +161,7 @@ class ControlFlowTest(unittest.TestCase):
 
     def test_with_rank_saves_only_aggregates(self):
         rank_rows = [
-            {"mlgRank": str(i), "mlgVal": str(v), "hy": "3", "mlgAppcsPrcesDivNm": "확정" if i <= 2 else "탈락"}
+            {"mlgRank": str(i), "mlgVal": str(v), "hy": "3", "mlgAppcsPrcesDivNm": "Y" if i <= 2 else ""}
             for i, v in enumerate([30, 20, 20, 5], start=1)
         ]
 
@@ -180,8 +186,10 @@ class ControlFlowTest(unittest.TestCase):
             raw_names = [p.name for p in (run / "raw").iterdir()]
             self.assertFalse(any("rank" in n for n in raw_names), raw_names)
             cut = (run / "cutoffs.csv").read_text(encoding="utf-8-sig")
-            self.assertIn("SLS1,01,2026,20,2,20,2", cut)
+            self.assertIn("SLS1,01,2026,20,2,4,2,20,20,2", cut)
             self.assertNotIn('"mlgRank"', cut)
+            mileage = (run / "mileage_results.csv").read_text(encoding="utf-8-sig").splitlines()
+            self.assertTrue(mileage[1].endswith(",20,"), mileage)  # cutoffMlg 20, majorQuotaFlag 빈 값
 
     def test_rejected_is_a_stop(self):
         self.assertTrue(issubclass(Rejected, StopCollecting))

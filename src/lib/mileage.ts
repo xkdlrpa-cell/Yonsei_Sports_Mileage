@@ -64,3 +64,9 @@ export function summarizeCourses(records: MileageRecord[]): CourseSummary[] {
   }
   return out.sort((a, b) => (b.latestRate ?? -1) - (a.latestRate ?? -1) || a.course.localeCompare(b.course));
 }
+
+/** 커트라인 표시값: 집계된 값이 있으면 그 숫자, 정원 미달이면 "미달", 정원 초과인데 집계가 없으면 "–" */
+export function cutoffText(r: Pick<MileageRecord, "applicants" | "capacity" | "cutoffMlg">): string {
+  if (r.cutoffMlg !== null) return String(r.cutoffMlg);
+  return isOversubscribed(r) ? "–" : "미달";
+}

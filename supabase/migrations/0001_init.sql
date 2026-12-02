@@ -23,6 +23,7 @@ create table public.mileage_results (
   min_mlg integer check (min_mlg >= 0),
   avg_mlg numeric(6,2) check (avg_mlg >= 0),
   max_mlg integer check (max_mlg >= 0),
+  cutoff_mlg integer check (cutoff_mlg >= 0), -- 수강 확정자 최저 마일리지(집계값)
   collected_at timestamptz not null default now(),
   primary key (course, section, syy, smt_div_cd),
   check (min_mlg is null or max_mlg is null or min_mlg <= max_mlg)

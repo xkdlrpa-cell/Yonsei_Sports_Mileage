@@ -2,7 +2,7 @@ export const revalidate = 3600;
 
 import Link from "next/link";
 import { loadDataset } from "@/lib/data";
-import { summarizeCourses, termLabel } from "@/lib/mileage";
+import { cutoffText, summarizeCourses, termLabel } from "@/lib/mileage";
 
 function Change({ value }: { value: number | null }) {
   if (value === null) return <span className="muted">–</span>;
@@ -18,7 +18,7 @@ export default async function Home() {
   return (
     <>
       <h1>전공 과목 마일리지</h1>
-      <p className="lead">과목마다 가장 최근에 열린 학기의 경쟁률이 높은 순서입니다. 과목을 누르면 학기별 추이를 볼 수 있습니다.</p>
+      <p className="lead">과목마다 가장 최근에 열린 학기의 경쟁률이 높은 순서입니다. 커트라인은 수강이 확정된 학생 중 가장 낮은 마일리지이고, 미달은 신청자 전원이 들어갈 수 있었던 학기입니다.</p>
 
       <div className="card table-wrap desktop-only">
         <table>
@@ -30,6 +30,7 @@ export default async function Home() {
               <th className="num">정원</th>
               <th className="num">신청</th>
               <th className="num">경쟁률</th>
+              <th className="num">커트라인</th>
               <th className="num">평균 마일리지</th>
               <th className="num">직전 개설 대비</th>
             </tr>
@@ -51,6 +52,7 @@ export default async function Home() {
                   <td className="num">{s.latest.capacity}</td>
                   <td className="num">{s.latest.applicants}</td>
                   <td className="num">{s.latestRate === null ? "–" : `${s.latestRate.toFixed(2)} : 1`}</td>
+                  <td className="num"><b>{cutoffText(s.latest)}</b></td>
                   <td className="num">{s.latest.avgMlg ?? "–"}</td>
                   <td className="num"><Change value={s.avgChange} /></td>
                 </tr>
@@ -70,6 +72,7 @@ export default async function Home() {
                 <div className="meta">
                   <span>{termLabel(s.latest)}</span>
                   <span>경쟁률 <b>{s.latestRate === null ? "–" : `${s.latestRate.toFixed(2)}:1`}</b></span>
+                  <span>커트라인 <b>{cutoffText(s.latest)}</b></span>
                   <span>평균 <b>{s.latest.avgMlg ?? "–"}</b></span>
                   {s.avgChange !== null && <span>직전 개설 대비 <Change value={s.avgChange} /></span>}
                 </div>

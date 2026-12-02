@@ -62,6 +62,7 @@ export function parseMileageCsv(text: string): MileageRecord[] {
       minMlg: intOrNull(r.minMlg, "minMlg", line),
       avgMlg: numOrNull(r.avgMlg, "avgMlg", line), // 평균은 소수일 수 있다
       maxMlg: intOrNull(r.maxMlg, "maxMlg", line),
+      cutoffMlg: intOrNull(r.cutoffMlg, "cutoffMlg", line),
     };
     if (rec.syy < 2000 || rec.syy > 2100) throw new CsvError(`${line}행 syy: 범위 밖 (${rec.syy})`);
     const key = `${rec.course}-${rec.section}-${rec.syy}-${rec.smtDivCd}`;

@@ -3,7 +3,7 @@ export const revalidate = 3600;
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { loadDataset } from "@/lib/data";
-import { competitionRate, courseTrend, summarizeCourses, termLabel } from "@/lib/mileage";
+import { competitionRate, courseTrend, cutoffText, summarizeCourses, termLabel } from "@/lib/mileage";
 import type { MileageRecord } from "@/lib/types";
 
 function TrendChart({ rows }: { rows: MileageRecord[] }) {
@@ -17,14 +17,14 @@ function TrendChart({ rows }: { rows: MileageRecord[] }) {
     pts.map((r, i) => (get(r) === null ? null : `${x(i)},${y(get(r)!)}`)).filter(Boolean).join(" ");
   const ticks = [0, Math.round(max / 2), max];
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="학기별 평균·최저 마일리지 추이">
+    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="학기별 평균 마일리지와 커트라인 추이">
       {ticks.map((t) => (
         <g key={t}>
           <line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="var(--line)" />
           <text x={L - 6} y={y(t) + 4} fontSize="13" textAnchor="end" fill="var(--muted)">{t}</text>
         </g>
       ))}
-      <polyline points={line((r) => r.minMlg)} fill="none" stroke="var(--muted)" strokeWidth="2" strokeDasharray="4 4" />
+      <polyline points={line((r) => r.cutoffMlg)} fill="none" stroke="var(--up)" strokeWidth="2" strokeDasharray="4 4" />
       <polyline points={line((r) => r.avgMlg)} fill="none" stroke="var(--brand)" strokeWidth="2.5" />
       {pts.map((r, i) => (
         <g key={`${r.syy}-${r.smtDivCd}-${r.section}`}>
@@ -64,7 +64,7 @@ export default async function CoursePage({ params }: { params: Promise<{ code: s
           <div className="card stat"><div className="label">최근 학기</div><div className="value" style={{ fontSize: 17 }}>{termLabel(last)}</div></div>
           <div className="card stat"><div className="label">경쟁률</div><div className="value">{competitionRate(last)?.toFixed(2) ?? "–"}</div></div>
           <div className="card stat"><div className="label">평균 마일리지</div><div className="value">{last.avgMlg ?? "–"}</div></div>
-          <div className="card stat"><div className="label">최저 마일리지</div><div className="value">{last.minMlg ?? "–"}</div></div>
+          <div className="card stat"><div className="label">커트라인</div><div className="value">{cutoffText(last)}</div></div>
         </div>
       )}
 
@@ -73,7 +73,7 @@ export default async function CoursePage({ params }: { params: Promise<{ code: s
         <TrendChart rows={rows} />
         <div className="legend">
           <span><i style={{ background: "var(--brand)" }} />평균</span>
-          <span><i style={{ background: "var(--muted)" }} />최저</span>
+          <span><i style={{ background: "var(--up)" }} />커트라인(미달 학기 제외)</span>
         </div>
       </div>
 
@@ -86,7 +86,8 @@ export default async function CoursePage({ params }: { params: Promise<{ code: s
               <th className="num desktop-only">정원</th>
               <th className="num">신청</th>
               <th className="num">경쟁률</th>
-              <th className="num">최저</th>
+              <th className="num">커트라인</th>
+              <th className="num desktop-only">최저</th>
               <th className="num">평균</th>
               <th className="num desktop-only">최고</th>
             </tr>
@@ -98,7 +99,8 @@ export default async function CoursePage({ params }: { params: Promise<{ code: s
                 <td className="num desktop-only">{r.capacity}</td>
                 <td className="num">{r.applicants}</td>
                 <td className="num">{competitionRate(r)?.toFixed(2) ?? "–"}</td>
-                <td className="num">{r.minMlg ?? "–"}</td>
+                <td className="num"><b>{cutoffText(r)}</b></td>
+                <td className="num desktop-only">{r.minMlg ?? "–"}</td>
                 <td className="num">{r.avgMlg ?? "–"}</td>
                 <td className="num desktop-only">{r.maxMlg ?? "–"}</td>
               </tr>
@@ -107,7 +109,7 @@ export default async function CoursePage({ params }: { params: Promise<{ code: s
         </table>
       </div>
       <p className="muted" style={{ fontSize: 13 }}>
-        최저·평균·최고는 신청자 전체의 투자 마일리지로 보입니다. 정원을 넘긴 과목도 최저가 1로 나오므로 최저값은 커트라인이 아닙니다.
+        커트라인은 수강이 확정된 학생 중 가장 낮은 마일리지입니다. 같은 마일리지라도 전공 여부, 졸업 신청, 이수 학점 같은 동점 처리 기준에 따라 갈릴 수 있습니다. 최저·평균·최고는 신청자 전체 기준이라 최저값은 커트라인이 아닙니다.
         {sections.length > 1 && ` 이 과목은 분반이 ${sections.length}개이며 ${section}분반만 표시합니다.`}
       </p>
     </>

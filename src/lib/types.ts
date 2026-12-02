@@ -25,7 +25,7 @@ export interface Course {
 /**
  * 과목·분반·학기 하나의 마일리지 결과.
  * 수강편람 findMlgAppcsResltList 응답 필드와 대응한다.
- * min/avg/maxMlg 가 '신청자 전체' 기준인지 '수강 확정자' 기준인지는 아직 실제 확인 전이다.
+ * min/avg/maxMlg 는 신청자 전체 기준이다(정원 초과 과목도 최저 1). 커트라인은 cutoffMlg.
  */
 export interface MileageRecord {
   course: string;
@@ -43,6 +43,8 @@ export interface MileageRecord {
   minMlg: number | null;
   avgMlg: number | null;
   maxMlg: number | null;
+  /** 수강 확정자 중 최저 마일리지(학생별 순위 집계). 정원 미달이거나 집계 전이면 null */
+  cutoffMlg: number | null;
 }
 
 export interface TermKey {

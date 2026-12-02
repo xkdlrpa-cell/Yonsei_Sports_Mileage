@@ -49,7 +49,7 @@ CSV_FIELDS = {
     "avgMlg": "avgMlg",
     "maxMlg": "maxMlg",
 }
-CSV_HEADER = ["course", "section", "syy", "smtDivCd", *CSV_FIELDS, "majorQuotaFlag"]
+CSV_HEADER = ["course", "section", "syy", "smtDivCd", *CSV_FIELDS, "cutoffMlg", "majorQuotaFlag"]
 
 
 def split_quota(value: Any) -> tuple[Any, str]:
@@ -89,6 +89,7 @@ def to_csv_row(course: CourseKey, syy: str, smt: str, row: dict[str, Any]) -> di
         v = row.get(theirs)
         out[ours] = "" if v is None else v
     out["majorQuota"], out["majorQuotaFlag"] = split_quota(row.get("mjrprPercpCnt"))
+    out["cutoffMlg"] = ""  # --with-rank 일 때 순위 집계로 채운다
     return out
 
 
@@ -105,6 +106,7 @@ def term_sequence(start_syy: int, start_smt: str, count: int) -> list[tuple[str,
     return out
 
 
+ADMITTED = "Y"  # 순위 응답의 mlgAppcsPrcesDivNm. 'Y' = 수강 확정(실측으로 판단, 위 설명 참고)
 PERSONAL_KEYS = ("stuno", "stdno", "nm", "name", "korNm", "engNm")
 
 
@@ -121,6 +123,9 @@ def aggregate_rank(rows: list[dict[str, Any]], capacity: Any) -> dict[str, Any]:
     - status: 처리 구분(mlgAppcsPrcesDivNm)별 인원과 마일리지 최저·최고. 어떤 구분이 '수강 확정'인지 실측으로 판단하기 위한 값.
     - rankCutoffMlg: 순위(mlgRank)가 정원 번째인 사람의 마일리지. 순위대로 정원만큼 들어갔다고 가정한 후보 커트라인.
     - tiesAtCutoff: 그 마일리지와 같은 값을 쓴 인원(동점자 처리 규칙 때문에 같은 점수도 갈릴 수 있음).
+    - admittedCount / cutoffMlg: 처리 구분 'Y'(수강 확정)인 인원과 그중 최저 마일리지.
+      2026-12-02 실측에서 정원 초과 과목의 'Y' 인원이 정원과 같았다(SLS2002 2026-2: 신청 19, 정원 10, Y 10).
+      정원 미달이면 cutoffMlg 는 None(마일리지와 상관없이 들어갈 수 있었음).
     """
     status: dict[str, dict[str, Any]] = {}
     for r in rows:
@@ -136,7 +141,11 @@ def aggregate_rank(rows: list[dict[str, Any]], capacity: Any) -> dict[str, Any]:
     cutoff = None
     if cap and len(ranked) >= cap:
         cutoff = _int(ranked[cap - 1].get("mlgVal"))
+    admitted = [v for r in rows if str(r.get("mlgAppcsPrcesDivNm")) == ADMITTED for v in [_int(r.get("mlgVal"))] if v is not None]
+    oversubscribed = bool(cap) and len(rows) > (cap or 0)
     return {
+        "admittedCount": len(admitted),
+        "cutoffMlg": min(admitted) if oversubscribed and admitted else None,
         "rows": len(rows),
         "rankZero": sum(1 for r in rows if (_int(r.get("mlgRank")) or 0) == 0),
         "fields": sorted({k for r in rows for k in r}),
@@ -303,10 +312,14 @@ def main(argv: list[str] | None = None) -> int:
                     result_entry["rank"] = agg
                     rank_rows.append(
                         {"course": course.subjtnb, "section": course.section, "syy": syy, "smtDivCd": smt,
-                         "capacity": agg["capacity"], "rankCutoffMlg": agg["rankCutoffMlg"], "tiesAtCutoff": agg["tiesAtCutoff"],
+                         "capacity": agg["capacity"], "applicants": agg["rows"], "admittedCount": agg["admittedCount"],
+                         "cutoffMlg": agg["cutoffMlg"], "rankCutoffMlg": agg["rankCutoffMlg"], "tiesAtCutoff": agg["tiesAtCutoff"],
                          "status": json.dumps(agg["status"], ensure_ascii=False)}
                     )
-                    note(f"  {syy}-{smt} 순위 집계: 신청 {agg['rows']}명, 정원 {agg['capacity']}, 후보 커트라인 {agg['rankCutoffMlg']}, 처리구분 {list(agg['status'])}")
+                    for row in mileage_rows:
+                        if (row["course"], row["section"], row["syy"], row["smtDivCd"]) == (course.subjtnb, course.section, syy, smt):
+                            row["cutoffMlg"] = "" if agg["cutoffMlg"] is None else agg["cutoffMlg"]
+                    note(f"  {syy}-{smt} 순위 집계: 신청 {agg['rows']}명, 정원 {agg['capacity']}, 확정 {agg['admittedCount']}명, 커트라인 {agg['cutoffMlg']}")
                     if agg["personalFieldsSeen"]:
                         note(f"  경고: 순위 응답에 개인 식별 필드가 있음 {agg['personalFieldsSeen']} (저장하지 않음)")
                 entry["results"].append(result_entry)

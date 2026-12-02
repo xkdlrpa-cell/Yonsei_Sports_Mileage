@@ -41,6 +41,7 @@ interface MileageRow {
   min_mlg: number | null;
   avg_mlg: number | null;
   max_mlg: number | null;
+  cutoff_mlg: number | null;
 }
 
 async function loadSupabase(): Promise<Dataset> {
@@ -54,7 +55,7 @@ async function loadSupabase(): Promise<Dataset> {
   for (let from = 0; ; from += PAGE) {
     const m = await db
       .from("mileage_results")
-      .select("course,section,syy,smt_div_cd,capacity,applicants,major_quota,max_bid,min_mlg,avg_mlg,max_mlg")
+      .select("course,section,syy,smt_div_cd,capacity,applicants,major_quota,max_bid,min_mlg,avg_mlg,max_mlg,cutoff_mlg")
       .order("course")
       .order("section")
       .order("syy")
@@ -79,6 +80,7 @@ async function loadSupabase(): Promise<Dataset> {
       minMlg: r.min_mlg,
       avgMlg: r.avg_mlg,
       maxMlg: r.max_mlg,
+      cutoffMlg: r.cutoff_mlg,
     })),
   };
 }
