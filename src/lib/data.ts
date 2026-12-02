@@ -93,6 +93,7 @@ interface MileageRow {
   topic: string | null;
   rank_rows: number | null;
   admitted_count: number | null;
+  priority_admitted: number | null;
   tied_at_cutoff: number | null;
   tied_admitted: number | null;
   major_admitted: number | null;
@@ -115,7 +116,7 @@ async function loadSupabase(): Promise<Dataset> {
       .from("mileage_results")
       .select(
         "course,section,syy,smt_div_cd,capacity,applicants,major_quota,max_bid,min_mlg,avg_mlg,max_mlg,cutoff_mlg,topic," +
-          "rank_rows,admitted_count,tied_at_cutoff,tied_admitted,major_admitted,major_cutoff_mlg,other_admitted,other_cutoff_mlg,rank_checked_on",
+          "rank_rows,admitted_count,priority_admitted,tied_at_cutoff,tied_admitted,major_admitted,major_cutoff_mlg,other_admitted,other_cutoff_mlg,rank_checked_on",
       )
       .order("course")
       .order("section")
@@ -139,6 +140,9 @@ async function loadSupabase(): Promise<Dataset> {
           : {
               rankRows: r.rank_rows,
               admittedCount: r.admitted_count,
+              // DB에는 확정자 최저가 한 칸뿐이라 두 값이 늘 같다. 결과·순위 집계의 숫자 대조는 CSV를 DB에 올리기 전에 CSV 경로(테스트)에서 한다
+              cutoffMlg: r.cutoff_mlg,
+              priorityAdmitted: r.priority_admitted ?? 0,
               tiedAtCutoff: r.tied_at_cutoff,
               tiedAdmitted: r.tied_admitted,
               majorAdmitted: r.major_admitted ?? 0,

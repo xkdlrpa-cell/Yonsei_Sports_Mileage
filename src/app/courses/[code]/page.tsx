@@ -3,7 +3,7 @@ export const revalidate = 3600;
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { loadDataset } from "@/lib/data";
-import { compareTerm, competitionRate, courseTrend, recordStatus, sameTopic, shortStatus, summarizeCourses, termLabel, termRange } from "@/lib/mileage";
+import { compareTerm, competitionRate, courseTrend, priorityNote, recordStatus, sameTopic, shortStatus, summarizeCourses, termLabel, termRange } from "@/lib/mileage";
 import type { MileageRecord, TermKey } from "@/lib/types";
 import { StatusText } from "../../CourseBrowser";
 
@@ -14,6 +14,9 @@ const shortTerm = (t: TermKey) =>
  * 학기별 평균(실선)과 확정자 최저(점선). 가로축은 과목 전체의 학기 범위를 빠짐없이 깔아,
  * 개설되지 않았거나 값이 없는 학기와 주제가 바뀐 학기에서는 선을 끊는다(결측을 이어 그리지 않음).
  */
+/** 차트에는 검증이 끝난 확정자 최저만 그린다(검증 필요·잠정 값은 표에서만) */
+const shownCutoff = (r: MileageRecord) => (recordStatus(r).kind === "cutoff" ? r.cutoffMlg : null);
+
 function TrendChart({ terms, rows }: { terms: TermKey[]; rows: MileageRecord[] }) {
   if (rows.length === 0) return <p className="muted">이 분반은 기록이 없습니다.</p>;
   if (terms.length < 2) return <p className="muted">추이를 그리려면 학기가 2개 이상 필요합니다.</p>;
@@ -57,14 +60,14 @@ function TrendChart({ terms, rows }: { terms: TermKey[]; rows: MileageRecord[] }
       {segments((r) => r.avgMlg).map((seg, k) => (
         <polyline key={`a${k}`} points={seg.join(" ")} fill="none" stroke="var(--brand)" strokeWidth="2.5" />
       ))}
-      {segments((r) => r.cutoffMlg).map((seg, k) => (
+      {segments(shownCutoff).map((seg, k) => (
         <polyline key={`c${k}`} points={seg.join(" ")} fill="none" stroke="var(--up)" strokeWidth="2" strokeDasharray="5 4" />
       ))}
       {at.map((r, i) => (
         <g key={i}>
           {r?.avgMlg != null && <circle cx={x(i)} cy={y(r.avgMlg)} r="4" fill="var(--brand)" />}
-          {r?.cutoffMlg != null && (
-            <rect x={x(i) - 4} y={y(r.cutoffMlg) - 4} width="8" height="8" fill="var(--surface)" stroke="var(--up)" strokeWidth="2" />
+          {r && shownCutoff(r) !== null && (
+            <rect x={x(i) - 4} y={y(shownCutoff(r)!) - 4} width="8" height="8" fill="var(--surface)" stroke="var(--up)" strokeWidth="2" />
           )}
           <text x={x(i)} y={H - 20} fontSize="14" textAnchor="middle" fill={r ? "var(--text)" : "var(--muted)"}>
             {shortTerm(terms[i])}
@@ -72,7 +75,7 @@ function TrendChart({ terms, rows }: { terms: TermKey[]; rows: MileageRecord[] }
           {!r && (
             <text x={x(i)} y={H - 4} fontSize="12" textAnchor="middle" fill="var(--muted)">미개설</text>
           )}
-          {r && r.cutoffMlg === null && (
+          {r && shownCutoff(r) === null && (
             <text x={x(i)} y={H - 4} fontSize="12" textAnchor="middle" fill="var(--muted)">
               {shortStatus(recordStatus(r))}
             </text>
@@ -186,6 +189,8 @@ export default async function CoursePage({
               <div className="stat-note">전공 {last.rank.majorCutoffMlg ?? "–"} · 비전공 {last.rank.otherCutoffMlg ?? "–"}</div>
             )}
             {lastStatus.kind === "cutoff" && <div className="stat-note">과거 관측값, 합격 보장 아님</div>}
+            {lastStatus.kind === "provisional" && <div className="stat-note">검증 필요, 잠정 값</div>}
+            {priorityNote(last) && <div className="stat-note">우선대상자 {last.rank!.priorityAdmitted}명 제외</div>}
           </div>
         </div>
       )}
@@ -234,6 +239,7 @@ export default async function CoursePage({
                       <td className="num status-cell">
                         <StatusText status={st} />
                         {st.tie && <div className="muted small">{st.tie}</div>}
+                        {priorityNote(r) && <div className="muted small">우선대상자 {r.rank!.priorityAdmitted}명 제외</div>}
                       </td>
                       {hasSplit && (
                         <td className="num desktop-only">
@@ -269,6 +275,7 @@ export default async function CoursePage({
                     )}
                   </div>
                   {st.tie && <div className="muted small">{st.tie}</div>}
+                  {priorityNote(r) && <div className="muted small">{priorityNote(r)}</div>}
                   {st.warning && <div className="small warn-text">검증 필요: {st.warning}</div>}
                 </li>
               );
@@ -278,7 +285,8 @@ export default async function CoursePage({
             확정자 최저는 수강편람 마일리지 순위 표에서 수강여부가 Y인 학생 중 가장 낮은 마일리지입니다. 같은 마일리지를 쓴 학생은
             전공 여부, 졸업 신청, 초수강 여부, 이수 학점 비율 같은 기준으로 갈리므로, 이 값을 그대로 써도 들어간다는 보장은 없습니다.
             {hasSplit && " 전공/비전공 칸은 각 집단의 확정자 최저이며, 어느 한 집단이라도 확정자가 3명 미만이면 개인 값이 드러나지 않도록 두 칸 모두 비워 둡니다."}
-            {" "}최저·평균·최고는 신청자 전체 기준이라 최저값은 합격선이 아닙니다.
+            {" "}비고에 표시된 정책상 우선대상자는 마일리지와 별개로 확정되므로 확정자 최저 계산에서 뺐습니다. 최저·평균·최고는 신청자 전체 기준이라
+            최저값은 합격선이 아니며, 신청 1~2명인 학기는 최저·평균·최고를, 3명인 학기는 평균을 개인 값 보호를 위해 비워 둡니다.
           </p>
         </>
       )}

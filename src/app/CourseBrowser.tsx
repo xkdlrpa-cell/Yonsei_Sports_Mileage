@@ -71,7 +71,7 @@ export default function CourseBrowser({ rows, offeredLabel }: { rows: CourseRow[
       (r) =>
         (!needle || r.name.toLowerCase().replace(/\s+/g, "").includes(needle) || r.code.toLowerCase().includes(needle)) &&
         (category === "전체" || r.category === category) &&
-        (!overOnly || r.status?.kind === "cutoff" || r.status?.kind === "unknown") &&
+        (!overOnly || r.status?.kind === "cutoff" || r.status?.kind === "provisional" || r.status?.kind === "unknown") &&
         (!nowOnly || r.offeredNow),
     );
     const byName = (a: CourseRow, b: CourseRow) => a.name.localeCompare(b.name, "ko");

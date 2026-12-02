@@ -103,6 +103,14 @@ class AggregateRankTest(unittest.TestCase):
         b = aggregate_rank(rows2, "6", applicants="9")
         self.assertEqual((b["majorCutoffMlg"], b["otherCutoffMlg"]), (10, 6))
 
+    def test_priority_excluded_from_cutoff(self):
+        # 정원 2, 신청 4. 우선대상자(비고 '*')가 4로 확정, 경쟁 확정자는 30·20 → 확정자 최저는 20
+        data = [("30", "Y", ""), ("20", "Y", ""), ("4", "Y", "*"), ("10", "", "")]
+        rows = [{"mlgRank": str(i), "mlgVal": v, "mlgAppcsPrcesDivNm": f, "remrk": rm} for i, (v, f, rm) in enumerate(data, 1)]
+        a = aggregate_rank(rows, "2", applicants="4")
+        self.assertEqual((a["admittedCount"], a["priorityAdmitted"], a["cutoffMlg"]), (3, 1, 20))
+        self.assertEqual((a["tiedAtCutoff"], a["tiedAdmitted"]), (1, 1))
+
     def test_admitted_count_includes_rows_without_value(self):
         rows = [{"mlgRank": "1", "mlgVal": "", "mlgAppcsPrcesDivNm": "Y"}, {"mlgRank": "2", "mlgVal": "3", "mlgAppcsPrcesDivNm": "Y"}]
         self.assertEqual(aggregate_rank(rows, "5", applicants="2")["admittedCount"], 2)
@@ -239,6 +247,19 @@ class SnippetTest(unittest.TestCase):
         js = 'aaa{constraint:{rowIndex:1,colIndex:10,rowSpan:1},configurator:function(az){az.text="마일"}}bbb'
         snippets = mileage_column_snippets(js, width=40)
         self.assertTrue(any("마일" in s for s in snippets))
+
+
+class PublicRowTest(unittest.TestCase):
+    def test_small_applicants_blanked(self):
+        from probe_handbook import public_row
+
+        base = {"minMlg": "1", "avgMlg": "3.67", "maxMlg": "6", "cutoffMlg": "2"}
+        self.assertEqual([public_row({**base, "applicants": n})[k] for n in ("1", "2") for k in base], [""] * 8)
+        three = public_row({**base, "applicants": "3"})
+        self.assertEqual((three["minMlg"], three["avgMlg"], three["maxMlg"], three["cutoffMlg"]), ("1", "", "6", ""))
+        self.assertEqual(public_row({**base, "applicants": "4"})["avgMlg"], "")  # 확정자 최저가 있으면 평균으로 남은 한 명 역산
+        self.assertEqual(public_row({**base, "cutoffMlg": "", "applicants": "4"})["avgMlg"], "3.67")
+        self.assertEqual(public_row({**base, "applicants": "5"}), {**base, "applicants": "5"})
 
 
 class RankStatsScriptTest(unittest.TestCase):

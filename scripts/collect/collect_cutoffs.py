@@ -48,7 +48,8 @@ def merge(run_dirs: list[Path], out: Path) -> int:
     with out.open("w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=probe_handbook.CSV_HEADER)
         w.writeheader()
-        w.writerows({k: r.get(k, "") for k in probe_handbook.CSV_HEADER} for r in ordered)
+        # 공개 파일이므로 소수 신청 학기의 개인 값은 비운다(probe_handbook.public_row)
+        w.writerows({k: r.get(k, "") for k in probe_handbook.CSV_HEADER} for r in map(probe_handbook.public_row, ordered))
     return len(ordered)
 
 
