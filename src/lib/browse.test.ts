@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildTermRows, pickRows } from "./browse";
-import { parseOfferings, parseRestrictionsCsv } from "./catalog";
+import { parseGrades, parseOfferings, parseRestrictionsCsv } from "./catalog";
 import { CsvError } from "./csv";
 import type { Course, MileageRecord } from "./types";
 
@@ -27,7 +27,27 @@ describe("개설 정보와 제한", () => {
     );
     expect(offs.map((o) => o.restrictions.length)).toEqual([0, 1, 1]);
     expect(offs[2].cancelled).toBe(true);
-    expect(offs[0].grade).toBe(2);
+    expect(offs[0].grades).toEqual([2]);
+  });
+
+  it("여러 학년 대상 칸을 학년 배열로 읽는다", () => {
+    expect(parseGrades("2,3,4")).toEqual([2, 3, 4]);
+    expect(parseGrades("3,4")).toEqual([3, 4]);
+    expect(parseGrades("2")).toEqual([2]);
+    expect(parseGrades("")).toEqual([]);
+    expect(parseGrades("전체")).toEqual([]);
+    expect(parseGrades("2,x")).toEqual([]);
+  });
+
+  it("운동부와 학과가 함께 적힌 문구는 운동부 전용으로 확정하지 않는다(실제 제한 파일)", () => {
+    const dir = path.join(process.cwd(), "data", "catalog");
+    const rules = parseRestrictionsCsv(readFileSync(path.join(dir, "restrictions.csv"), "utf-8"));
+    const of = (course: string, syy: string) => rules.filter((r) => r.course === course && r.syy === syy && r.smtDivCd === "10").map((r) => r.kind).sort();
+    // 2026-1 여가학: "운동부 학생 대상, 체육교육학과, 스포츠응용산업학과 대상(타과 학부생 수강불가)"
+    expect(of("SLS3204", "2026")).toEqual(["major-only", "unverified"]);
+    // 같은 과목이 다음 해에 운동부만 적힌 문구로 바뀌면 운동부 전용
+    expect(of("SLS4002", "2024")).toEqual(["major-only", "unverified"]);
+    expect(of("SLS4002", "2025")).toEqual(["athlete"]);
   });
 
   it("실제 개설 목록과 제한 파일을 읽는다", () => {
@@ -46,13 +66,16 @@ describe("개설 정보와 제한", () => {
 describe("학기별 행과 필터", () => {
   const courses = [course("SLS1000", "야구"), course("SLS2000", "축구")];
   const records = [
-    rec({ syy: 2024, smtDivCd: "10", avgMlg: 4 }),
-    rec({ syy: 2025, smtDivCd: "10", avgMlg: 6 }),
-    rec({ course: "SLS2000", syy: 2025, smtDivCd: "20" }),
+    rec({ syy: 2024, smtDivCd: "10", avgMlg: 4, topic: "야구" }),
+    rec({ syy: 2025, smtDivCd: "10", avgMlg: 6, topic: "야구" }),
+    rec({ course: "SLS2000", syy: 2025, smtDivCd: "20", topic: "축구" }),
   ];
   const catalog = parseOfferings(
     CAT_HEAD +
       [
+        "2024,10,SLS1000,01,00,2,전선,1,야구,절대평가,대면강의,,",
+        "2025,10,SLS1000,01,00,2,전선,1,야구,절대평가,대면강의,,",
+        "2025,20,SLS2000,01,00,\"2,3,4\",전선,1,축구,절대평가,대면강의,,",
         "2026,10,SLS1000,01,00,2,전선,1,야구,절대평가,대면강의,Y,",
         "2026,20,SLS2000,01,00,3,전선,1,축구,절대평가,대면강의,,",
         "2026,20,SLS2000,02,00,3,전선,1,축구,절대평가,대면강의,,",
@@ -69,7 +92,8 @@ describe("학기별 행과 필터", () => {
     expect(at("SLS2000", 2026, "20").athlete).toBe("some");
     // 운동부 전용 분반(02)은 대표 분반으로 고르지 않는다
     expect(at("SLS2000", 2026, "20").section).toBe("01");
-    expect(at("SLS2000", 2026, "20").grade).toBe(3);
+    expect(at("SLS2000", 2026, "20").grades).toEqual([3]);
+    expect(at("SLS2000", 2025, "20").grades).toEqual([2, 3, 4]);
   });
 
   it("연도를 고르지 않으면 결과가 있는 최근 학기를 먼저 고른다", () => {
@@ -98,5 +122,70 @@ describe("학기별 행과 필터", () => {
       ["SLS2002-02", "UT세미나(스포츠와ICT)", "02"],
     ]);
     expect(pickRows(ut, { year: null, smtDivCd: null }).length).toBe(2);
+  });
+
+  it("한 학기라도 분반별로 나눈 과목은 모든 학기에서 분반별 키를 쓴다", () => {
+    const ut = buildTermRows(
+      [course("SLS2002", "UT세미나")],
+      [
+        rec({ course: "SLS2002", section: "01", syy: 2025, smtDivCd: "20", topic: "UT세미나(가)" }),
+        rec({ course: "SLS2002", section: "02", syy: 2025, smtDivCd: "20", topic: "UT세미나(나)" }),
+        rec({ course: "SLS2002", section: "01", syy: 2026, smtDivCd: "10", topic: "UT세미나(가)" }),
+      ],
+      parseOfferings(
+        CAT_HEAD +
+          [
+            "2025,20,SLS2002,01,00,2,전선,1,UT세미나(가),P/NP,대면강의,,",
+            "2025,20,SLS2002,02,00,2,전선,1,UT세미나(나),P/NP,대면강의,,",
+            "2026,10,SLS2002,01,00,2,전선,1,UT세미나(가),P/NP,대면강의,,",
+          ].join("\n") + "\n",
+      ),
+    );
+    expect([...new Set(ut.map((r) => r.key))].sort()).toEqual(["SLS2002-01", "SLS2002-02"]);
+    const picked = pickRows(ut, { year: null, smtDivCd: null });
+    expect(picked.map((r) => `${r.key} ${r.syy}-${r.smtDivCd}`).sort()).toEqual(["SLS2002-01 2026-10", "SLS2002-02 2025-20"]);
+  });
+
+  it("직전 개설 학기에 결과가 없으면 더 옛 학기와 비교하지 않는다", () => {
+    const rows2 = buildTermRows(
+      [course("SLS1000", "야구")],
+      [rec({ syy: 2025, smtDivCd: "10", avgMlg: 4, topic: "야구" }), rec({ syy: 2026, smtDivCd: "10", avgMlg: 9, topic: "야구" })],
+      parseOfferings(
+        CAT_HEAD +
+          [
+            "2025,10,SLS1000,01,00,2,전선,1,야구,절대평가,대면강의,,",
+            "2025,20,SLS1000,01,00,2,전선,1,야구,절대평가,대면강의,,",
+            "2026,10,SLS1000,01,00,2,전선,1,야구,절대평가,대면강의,,",
+          ].join("\n") + "\n",
+      ),
+    );
+    const r26 = rows2.find((r) => r.syy === 2026)!;
+    expect(r26.avgChange).toBeNull();
+    expect(r26.topicChanged).toBe(false);
+    // 2025-2 가 폐강이었다면 실제로 열린 직전 학기는 2025-1 이므로 비교한다
+    const rows3 = buildTermRows(
+      [course("SLS1000", "야구")],
+      [rec({ syy: 2025, smtDivCd: "10", avgMlg: 4, topic: "야구" }), rec({ syy: 2026, smtDivCd: "10", avgMlg: 9, topic: "야구" })],
+      parseOfferings(
+        CAT_HEAD +
+          [
+            "2025,10,SLS1000,01,00,2,전선,1,야구,절대평가,대면강의,,",
+            "2025,20,SLS1000,01,00,2,전선,1,야구,절대평가,대면강의,Y,",
+            "2026,10,SLS1000,01,00,2,전선,1,야구,절대평가,대면강의,,",
+          ].join("\n") + "\n",
+      ),
+    );
+    expect(rows3.find((r) => r.syy === 2026)!.avgChange).toBe(5);
+  });
+
+  it("주제를 모르는 학기끼리는 비교하지도, 주제가 바뀌었다고 하지도 않는다", () => {
+    const rows4 = buildTermRows(
+      [course("SLS1000", "야구")],
+      [rec({ syy: 2025, smtDivCd: "10", avgMlg: 4 }), rec({ syy: 2026, smtDivCd: "10", avgMlg: 9 })],
+      null,
+    );
+    const r26 = rows4.find((r) => r.syy === 2026)!;
+    expect(r26.avgChange).toBeNull();
+    expect(r26.topicChanged).toBe(false);
   });
 });

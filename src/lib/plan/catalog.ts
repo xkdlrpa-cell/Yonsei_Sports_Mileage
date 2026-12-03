@@ -76,19 +76,26 @@ export function planCoursesFromCatalog(csvText: string, mileageCodes: Set<string
 export function athleteRestrictions(restrictionsCsv: string | null, catalogCsv: string | null): Map<string, "all" | "partial"> {
   const out = new Map<string, "all" | "partial">();
   if (!restrictionsCsv) return out;
-  const rules = Papa.parse<Record<string, string>>(restrictionsCsv.trim(), { header: true, skipEmptyLines: true })
-    .data.filter((r) => (r.kind ?? "").trim() === "athlete" && r.course)
-    .map((r) => ({ course: r.course.trim().toUpperCase(), section: r.section?.trim(), syy: r.syy?.trim(), smt: r.smtDivCd?.trim() }));
+  const parsed = Papa.parse<Record<string, string>>(restrictionsCsv.trim(), { header: true, skipEmptyLines: true }).data;
+  const pick = (kind: string) =>
+    parsed
+      .filter((r) => (r.kind ?? "").trim() === kind && r.course)
+      .map((r) => ({ course: r.course.trim().toUpperCase(), section: r.section?.trim(), syy: r.syy?.trim(), smt: r.smtDivCd?.trim() }));
+  const rules = pick("athlete");
+  // 운동부 대상 문구가 학과와 함께 적혀 확인 전인 분반(unverified)은 운동부 전용인지 모르므로 판단에서 뺀다
+  const unknown = pick("unverified");
   if (rules.length === 0) return out;
   const offerings = catalogCsv
     ? Papa.parse<Record<string, string>>(catalogCsv.trim(), { header: true, skipEmptyLines: true })
         .data.filter((r) => r.course && (r.cancelled ?? "").trim() !== "Y")
         .map((r) => ({ course: r.course.toUpperCase(), section: r.section, syy: r.syy, smt: r.smtDivCd }))
     : [];
-  const hits = (o: { course: string; section: string; syy: string; smt: string }) =>
-    rules.some((r) => r.course === o.course && (!r.section || r.section === o.section) && (!r.syy || r.syy === o.syy) && (!r.smt || r.smt === o.smt));
+  type Rule = (typeof rules)[number];
+  const matches = (list: Rule[], o: { course: string; section: string; syy: string; smt: string }) =>
+    list.some((r) => r.course === o.course && (!r.section || r.section === o.section) && (!r.syy || r.syy === o.syy) && (!r.smt || r.smt === o.smt));
+  const hits = (o: { course: string; section: string; syy: string; smt: string }) => matches(rules, o);
   for (const code of new Set(rules.map((r) => r.course))) {
-    const mine = offerings.filter((o) => o.course === code);
+    const mine = offerings.filter((o) => o.course === code && (hits(o) || !matches(unknown, o)));
     if (mine.length === 0) {
       // 개설 목록이 없으면 과목 전체 제한(빈 칸만)일 때만 all
       const whole = rules.some((r) => r.course === code && !r.section && !r.syy && !r.smt);

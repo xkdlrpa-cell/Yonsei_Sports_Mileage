@@ -60,9 +60,9 @@ export function summarizeCourses(records: MileageRecord[]): CourseSummary[] {
     );
     const prev = sorted.filter((r) => compareTerm(r, latest) < 0 && r.section === latest.section).pop();
     // 주제가 바뀐 분반끼리는 다른 수업이므로 비교하지 않는다(상세 차트와 같은 기준)
-    const topicChanged = !!prev && !sameTopic(prev.topic, latest.topic);
+    const topicChanged = !!prev && topicDiffers(prev.topic, latest.topic);
     const avgChange =
-      prev && !topicChanged && prev.avgMlg !== null && latest.avgMlg !== null
+      prev && sameTopic(prev.topic, latest.topic) && prev.avgMlg !== null && latest.avgMlg !== null
         ? Math.round((latest.avgMlg - prev.avgMlg) * 10) / 10
         : null;
     const terms = new Set(sorted.map((r) => `${r.syy}-${r.smtDivCd}`)).size;
@@ -94,13 +94,14 @@ export function priorityNote(r: Pick<MileageRecord, "rank">): string | null {
  * - 정원 0 또는 없음: "정원 없음"(경쟁률·확정자 최저를 계산하지 않음)
  * - 신청 0: "신청 없음"
  * - 정원 초과 + 확정자 최저 있음: 그 숫자
- * - 정원 초과인데 순위 집계 없음: "확인 필요"
+ * - 정원 초과인데 확정자 최저 없음: "확인 필요"
+ * - 정원 초과이고 숫자는 있지만 검증(확정 인원·순위 표 인원·두 파일 대조)을 못 했거나 실패: 잠정 숫자(검증 필요)
  * - 신청 < 정원: "정원 미충족", 신청 = 정원: "정원과 동일"(빈자리는 없지만 경쟁도 없었음).
  *   순위 자료에서 확정되지 않은 신청자가 있으면 "…·미확정 N명"
  *   (마일리지와 다른 사유, 예를 들어 학점 초과나 시간 중복으로 빠졌을 수 있다)
  */
 export function recordStatus(
-  r: Pick<MileageRecord, "applicants" | "capacity" | "cutoffMlg" | "rank" | "rankMismatch">,
+  r: Pick<MileageRecord, "applicants" | "capacity" | "cutoffMlg" | "rank" | "rankMismatch" | "rankMissing">,
 ): RecordStatus {
   const rank = r.rank ?? null;
   const warnings: string[] = [];
@@ -115,6 +116,8 @@ export function recordStatus(
     if (rank && rank.admittedCount !== r.capacity && rank.admittedCount - rank.priorityAdmitted !== r.capacity) {
       warnings.push(`확정 ${rank.admittedCount}명(우선대상자 ${rank.priorityAdmitted}명 포함)이 정원 ${r.capacity}명과 맞지 않음`);
     }
+    // 순위 집계를 받는 자료(수집 CSV)인데 이 학기 행이 없으면, 확정 인원·순위 표 인원을 대조하지 못한 숫자다
+    if (!rank && r.rankMissing) warnings.push("순위 집계가 없어 확정 인원과 순위 표 인원을 대조하지 못함");
     if (r.cutoffMlg === null) return { kind: "unknown", text: "확인 필요", tie: null, warning: warnings[0] ?? null };
     // 검증이 끝나지 않은 숫자는 정상 값과 구분한다(정렬·차트에서 빠짐)
     if (warnings.length) return { kind: "provisional", text: `${r.cutoffMlg}`, tie: null, warning: warnings[0] };
@@ -153,10 +156,19 @@ export function termRange(records: TermKey[]): TermKey[] {
   return out;
 }
 
-/** 주제 비교용: 띄어쓰기·대소문자 차이는 같은 주제로 본다 */
+const normTopic = (t: string | null | undefined) => (t ?? "").replace(/\s+/g, "").toLowerCase();
+
+/**
+ * 주제 비교용: 띄어쓰기·대소문자 차이는 같은 주제로 본다.
+ * 한쪽이라도 주제를 모르면 false 다(같다는 근거가 없음). "바뀌었다"고 말하려면 topicDiffers 를 쓴다.
+ */
 export function sameTopic(a: string | null | undefined, b: string | null | undefined): boolean {
-  const norm = (t: string | null | undefined) => (t ?? "").replace(/\s+/g, "").toLowerCase();
-  return norm(a) === norm(b);
+  return !!normTopic(a) && !!normTopic(b) && normTopic(a) === normTopic(b);
+}
+
+/** 두 주제를 모두 알고, 서로 다를 때만 true. 모르는 쪽이 있으면 바뀌었다고도 같다고도 하지 않는다 */
+export function topicDiffers(a: string | null | undefined, b: string | null | undefined): boolean {
+  return !!normTopic(a) && !!normTopic(b) && normTopic(a) !== normTopic(b);
 }
 
 /** 차트 아래에 쓰는 짧은 상태 이름 */

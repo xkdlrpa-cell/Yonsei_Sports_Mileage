@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:py": "python3 -m unittest discover -s scripts/collect -p 'test_*.py'",
+    "test:collect": "node --test scripts/collect/blocking.test.js",
     "test:e2e": "node tests/e2e/smoke.mjs"
   },
   "dependencies": {

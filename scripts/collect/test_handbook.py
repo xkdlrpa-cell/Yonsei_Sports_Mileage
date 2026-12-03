@@ -301,6 +301,31 @@ class RestrictionTest(unittest.TestCase):
         self.assertEqual([(r["section"], r["kind"]) for r in got], [("01", "athlete"), ("02", "major-only")])
         self.assertTrue(got[0]["source"].startswith("수강편람 기타유의사항 2026-2"))
 
+    def test_compound_remark_keeps_both_and_is_unverified(self):
+        import build_catalog
+        base = {"course": "SLS3204", "section": "01", "syy": "2026", "smtDivCd": "10"}
+        got = build_catalog.restriction_rows([{**base, "remark": "운동부 학생 대상, 체육교육학과, 스포츠응용산업학과 대상(타과 학부생 수강불가)"}])
+        self.assertEqual(sorted(r["kind"] for r in got), ["major-only", "unverified"])
+        # 운동부만 적히고 '타학과 학생 수강 불가'가 붙은 문구는 운동부 전용 하나
+        got2 = build_catalog.restriction_rows([{**base, "remark": "운동부 학생 대상 (일반 및 타학과 학생 수강 불가)"}])
+        self.assertEqual([r["kind"] for r in got2], ["athlete"])
+
+    def test_manual_row_resolves_unverified(self):
+        import csv as _csv
+        import build_catalog
+        base = {"course": "SLS3204", "section": "01", "syy": "2026", "smtDivCd": "10", "remark": "운동부 학생 대상, 체육교육학과, 스포츠응용산업학과 대상(타과 학부생 수강불가)"}
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            build_catalog.write_restrictions([base], out)
+            kinds = sorted(r["kind"] for r in _csv.DictReader((out / "restrictions.csv").open(encoding="utf-8")))
+            self.assertEqual(kinds, ["major-only", "unverified"])
+            (out / "restrictions_manual.csv").write_text(
+                "course,section,syy,smtDivCd,kind,label,source\nSLS3204,01,2026,10,athlete,운동부 전용,학과 사무실 확인 2026-12-10\n", encoding="utf-8")
+            build_catalog.write_restrictions([base], out)
+            kinds = sorted(r["kind"] for r in _csv.DictReader((out / "restrictions.csv").open(encoding="utf-8")))
+            self.assertEqual(kinds, ["athlete", "major-only"])
+            self.assertFalse((out / "restrictions.csv.partial").exists())
+
     def test_list_json_overrides_grid(self):
         import build_catalog, json as _json
         with tempfile.TemporaryDirectory() as d:
@@ -367,10 +392,55 @@ class BuildCatalogMergeTest(unittest.TestCase):
             raw = Path(d) / "raw"; raw.mkdir()
             row = ["", "2026-2학기", "", "", "2", "전선", "SLS1102-01-00", "1", "배구", "절대평가", "대면강의"]
             (raw / "rows-2026-2.txt").write_text("\t".join(row) + "\n", encoding="utf-8")
+            (raw / "list-2026-2.json").write_text('{"ds": [{"subjtnbCorsePrcts": "SLS1102-01-00", "atntnMattrDesc": "", "rmvlcYn": "0"}]}', encoding="utf-8")
             build_catalog.main(str(raw), str(out))
             got = [(r["syy"], r["smtDivCd"], r["course"]) for r in _csv.DictReader(out.open(encoding="utf-8"))]
         # 2026-1 은 남고, 2026-2 는 새로 받은 것으로 바뀐다
         self.assertEqual(got, [("2026", "10", "SLS1101"), ("2026", "20", "SLS1102")])
+
+
+class BuildCatalogGuardTest(unittest.TestCase):
+    """목록 응답(list-*.json)이 없거나 맞지 않으면 기존 CSV를 바꾸지 않고 멈춘다"""
+
+    def _setup(self, d):
+        import csv as _csv
+        import build_catalog
+        out = Path(d) / "cat.csv"
+        with out.open("w", newline="", encoding="utf-8") as f:
+            w = _csv.DictWriter(f, fieldnames=build_catalog.FIELDS); w.writeheader()
+            w.writerow({**dict.fromkeys(build_catalog.FIELDS, ""), "syy": "2026", "smtDivCd": "10", "course": "SLS1101", "section": "01", "lab": "00"})
+        raw = Path(d) / "raw"; raw.mkdir()
+        row = ["", "2026-2학기", "", "", "2", "전선", "SLS1102-01-00", "1", "배구", "절대평가", "대면강의"]
+        (raw / "rows-2026-2.txt").write_text("\t".join(row) + "\n", encoding="utf-8")
+        return raw, out
+
+    def test_missing_list_json(self):
+        import build_catalog
+        with tempfile.TemporaryDirectory() as d:
+            raw, out = self._setup(d)
+            before = out.read_text(encoding="utf-8")
+            with self.assertRaises(build_catalog.BuildError):
+                build_catalog.main(str(raw), str(out))
+            self.assertEqual(out.read_text(encoding="utf-8"), before)
+            self.assertFalse((out.parent / "restrictions.csv").exists())
+
+    def test_unmatched_section(self):
+        import build_catalog
+        with tempfile.TemporaryDirectory() as d:
+            raw, out = self._setup(d)
+            (raw / "list-2026-2.json").write_text('{"ds": [{"subjtnbCorsePrcts": "SLS9999-01-00", "atntnMattrDesc": "", "rmvlcYn": "0"}]}', encoding="utf-8")
+            before = out.read_text(encoding="utf-8")
+            with self.assertRaisesRegex(build_catalog.BuildError, "1/1"):
+                build_catalog.main(str(raw), str(out))
+            self.assertEqual(out.read_text(encoding="utf-8"), before)
+
+    def test_bad_shape(self):
+        import build_catalog
+        with tempfile.TemporaryDirectory() as d:
+            raw, out = self._setup(d)
+            (raw / "list-2026-2.json").write_text('{"msg": "error"}', encoding="utf-8")
+            with self.assertRaises(build_catalog.BuildError):
+                build_catalog.main(str(raw), str(out))
 
 
 if __name__ == "__main__":

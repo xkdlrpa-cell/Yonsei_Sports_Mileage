@@ -75,10 +75,13 @@ async function loadCsv(): Promise<Dataset> {
     readFile(path.join(dir, "courses.csv"), "utf-8"),
     readFile(path.join(dir, "mileage.csv"), "utf-8"),
   ]);
+  const list = parseCoursesCsv(courses);
+  const nameOf = new Map(list.map((c) => [c.code, c.name]));
   return {
     source: "sample-csv",
-    courses: parseCoursesCsv(courses),
-    records: parseMileageCsv(mileage),
+    courses: list,
+    // 예시 데이터는 학기별 주제가 없어 과목명을 주제로 쓴다(주제를 모르면 학기 간 비교를 하지 않으므로)
+    records: parseMileageCsv(mileage).map((r) => ({ ...r, topic: nameOf.get(r.course) ?? null })),
     sectionNames: {},
     collectedOn: null,
     offered: null,

@@ -2,7 +2,7 @@ import Papa from "papaparse";
 import type { Offering, Restriction, RestrictionKind, SemesterCode } from "./types";
 import { CsvError } from "./csv";
 
-const KINDS: RestrictionKind[] = ["athlete", "major-only"];
+const KINDS: RestrictionKind[] = ["athlete", "major-only", "unverified"];
 
 function rows(text: string): Record<string, string>[] {
   const parsed = Papa.parse<Record<string, string>>(text.replace(/^﻿/, ""), {
@@ -56,6 +56,13 @@ function applies(rule: RestrictionRule, o: Pick<Offering, "course" | "section" |
   );
 }
 
+/** 수강편람 학년 칸("2", "2,3,4", "3,4")을 학년 배열로. 1~6 밖의 값이나 읽을 수 없는 칸은 빈 배열 */
+export function parseGrades(v: string | undefined): number[] {
+  const parts = (v ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+  if (!parts.length || !parts.every((x) => /^[1-6]$/.test(x))) return [];
+  return [...new Set(parts.map(Number))].sort((a, b) => a - b);
+}
+
 /** 개설 목록 CSV + 제한 규칙 → 분반·학기별 개설 정보 */
 export function parseOfferings(catalogText: string, rules: RestrictionRule[] = []): Offering[] {
   return rows(catalogText).map((r) => {
@@ -68,7 +75,7 @@ export function parseOfferings(catalogText: string, rules: RestrictionRule[] = [
     return {
       ...base,
       name: r.name,
-      grade: /^\d$/.test(r.grade ?? "") ? Number(r.grade) : null,
+      grades: parseGrades(r.grade),
       cancelled: r.cancelled === "Y",
       remark: r.remark ?? "",
       restrictions: rules.filter((x) => applies(x, base)).map(({ kind, label, source }) => ({ kind, label, source })),

@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { attachExtras, CsvError, parseCatalogCsv, parseCoursesCsv, parseMileageCsv, parseRankStatsCsv, parseSectionNames, parseTermTopics } from "./csv";
-import { compareTerm, competitionRate, courseTrend, isOversubscribed, recordStatus, sameTopic, summarizeCourses, termLabel, termRange } from "./mileage";
+import { attachExtras, CsvError, parseCatalogCsv, parseCoursesCsv, parseMileageCsv, parseRankStatsCsv, parseSectionNames, parseTermTopics, latestOffered } from "./csv";
+import { compareTerm, competitionRate, courseTrend, isOversubscribed, recordStatus, sameTopic, summarizeCourses, termLabel, termRange, topicDiffers } from "./mileage";
 import type { MileageRecord, RankStats } from "./types";
 
 const rec = (o: Partial<MileageRecord>): MileageRecord => ({
@@ -60,13 +60,24 @@ describe("학기 상태(확정자 최저)", () => {
   });
   it("정원 초과인데 값 없음 → 확인 필요", () => {
     expect(recordStatus({ applicants: 19, capacity: 10, cutoffMlg: null }).text).toBe("확인 필요");
+    // 순위 집계를 받는 자료인데 이 학기 행이 없으면 숫자가 있어도 검증 필요(대조를 못 함)
+    const missing = recordStatus({ applicants: 19, capacity: 10, cutoffMlg: 6, rank: null, rankMissing: true });
+    expect(missing.kind).toBe("provisional");
+    expect(missing.warning).toContain("순위 집계가 없어");
+    // 순위 집계를 받지 않는 자료(예시 데이터)는 그대로 숫자
+    expect(recordStatus({ applicants: 19, capacity: 10, cutoffMlg: 6 }).kind).toBe("cutoff");
   });
   it("신청 = 정원은 정원과 동일(정원 미충족 아님)", () => {
     expect(recordStatus({ applicants: 20, capacity: 20, cutoffMlg: null }).text).toBe("정원과 동일");
     expect(recordStatus({ applicants: 19, capacity: 20, cutoffMlg: null }).text).toBe("정원 미충족");
   });
   it("주제 경계: 둘 다 없으면 같은 수업으로 보고, 한쪽만 있거나 다르면 끊음", () => {
-    expect(sameTopic(null, null)).toBe(true);
+    // 주제를 모르면 같다고 보지 않는다(같다는 근거가 없음). 바뀌었다고도 하지 않는다
+    expect(sameTopic(null, null)).toBe(false);
+    expect(sameTopic("", "")).toBe(false);
+    expect(topicDiffers(null, null)).toBe(false);
+    expect(topicDiffers(null, "UT세미나(가)")).toBe(false);
+    expect(topicDiffers("UT세미나(가)", "UT세미나(나)")).toBe(true);
     expect(sameTopic(null, "UT세미나(가)")).toBe(false);
     expect(sameTopic("UT세미나(가)", "UT세미나(가)")).toBe(true);
     expect(sameTopic("UT세미나(가)", "UT세미나(나)")).toBe(false);
@@ -295,5 +306,21 @@ describe("순위 집계 CSV", () => {
     expect(parseMileageCsv(hc + "A,01,2026,20,2,4,2,,8,5\n")[0].cutoffMlg).toBe(5);
     expect(parseMileageCsv(h + "A,01,2026,20,10,3,2,,6\n")[0].maxMlg).toBe(6);
     expect(parseMileageCsv(h + "A,01,2026,20,10,4,2,3.5,6\n")[0].avgMlg).toBe(3.5);
+  });
+});
+
+describe("검수 반영: 순위 집계 누락·최근 개설 과목", () => {
+  const head = "course,section,syy,smtDivCd,rankRows,admittedCount,cutoffMlg,priorityAdmitted,tiedAtCutoff,tiedAdmitted,majorAdmitted,majorCutoffMlg,otherAdmitted,otherCutoffMlg,checkedOn\n";
+  it("순위 집계 행이 없는 정원 초과 학기는 검증 필요", () => {
+    const base = { course: "EX1", section: "01", syy: 2025, smtDivCd: "10" as const, capacity: 10, applicants: 19, majorQuota: null, maxBid: 36, minMlg: 1, avgMlg: 8, maxMlg: 30, cutoffMlg: 6 };
+    const [r] = attachExtras([base], parseRankStatsCsv(head), {});
+    expect(r.rankMissing).toBe(true);
+    expect(recordStatus(r).kind).toBe("provisional");
+  });
+  it("가장 최근 학기에 모든 분반이 폐강인 과목은 개설로 치지 않는다", () => {
+    const cat = "syy,smtDivCd,course,section,lab,grade,type,credits,name,evaluation,delivery,cancelled,remark\n" +
+      "2026,20,SLS1,01,00,2,전선,1,가,절대평가,대면강의,Y,\n2026,20,SLS1,02,00,2,전선,1,가,절대평가,대면강의,Y,\n" +
+      "2026,20,SLS2,01,00,2,전선,1,나,절대평가,대면강의,Y,\n2026,20,SLS2,02,00,2,전선,1,나,절대평가,대면강의,,\n";
+    expect(latestOffered(cat)?.codes).toEqual(["SLS2"]);
   });
 });

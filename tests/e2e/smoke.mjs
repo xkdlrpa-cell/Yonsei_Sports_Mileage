@@ -103,6 +103,31 @@ for (const [label, viewport] of [["모바일", { width: 375, height: 800 }], ["P
     assert.match(main, /폐강/);
   });
 
+  await check(`${label}: 여러 학년 대상 과목도 학년 필터에 걸림(SLS2768 2026-1 2학년)`, async () => {
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.getByRole("combobox", { name: "연도", exact: true }).selectOption("2026");
+    await page.getByRole("combobox", { name: "학기", exact: true }).selectOption("10");
+    await page.getByRole("searchbox").fill("SLS2768");
+    for (const g of ["2", "3", "4"]) {
+      await page.getByRole("combobox", { name: "학년", exact: true }).selectOption(g);
+      await page.waitForTimeout(150);
+      assert.equal(await page.locator(list).count(), 1, `${g}학년`);
+    }
+    await page.getByRole("combobox", { name: "학년", exact: true }).selectOption("1");
+    await page.waitForTimeout(150);
+    assert.equal(await page.locator(list).count(), 0, "1학년");
+  });
+
+  await check(`${label}: 운동부·학과 병기 문구 과목(여가학)은 숨기지 않고 확인 필요로 표시`, async () => {
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.getByRole("searchbox").fill("SLS3204");
+    await page.waitForTimeout(200);
+    assert.equal(await page.locator(list).count(), 1);
+    const text = await page.locator(list).first().innerText();
+    assert.match(text, /운동부 대상 병기·확인 필요/);
+    assert.doesNotMatch(text, /운동부 전용/);
+  });
+
   await check(`${label}: 키보드로 검색창 → 첫 과목 링크까지 이동`, async () => {
     await page.goto(BASE + "/", { waitUntil: "networkidle" });
     await page.getByRole("searchbox").focus();
