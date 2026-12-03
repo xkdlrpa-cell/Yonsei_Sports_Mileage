@@ -26,8 +26,21 @@ function Change({ value }: { value: number | null }) {
   );
 }
 
-/** tieDetail=false 면 동점 설명을 스크린리더용으로 넣지 않는다(바로 옆에 같은 설명을 글로 보여 주는 모바일 카드) */
-export function StatusText({ status, note, tieDetail = true }: { status: RecordStatus | null; note?: string | null; tieDetail?: boolean }) {
+/**
+ * tieDetail=false 면 동점 설명을, warnDetail=false 면 검증 필요 사유를 스크린리더용으로 넣지 않는다
+ * (바로 옆에 같은 설명을 글로 보여 주는 모바일 카드에서 두 번 읽히지 않게)
+ */
+export function StatusText({
+  status,
+  note,
+  tieDetail = true,
+  warnDetail = true,
+}: {
+  status: RecordStatus | null;
+  note?: string | null;
+  tieDetail?: boolean;
+  warnDetail?: boolean;
+}) {
   if (!status) return <span className="muted">{note ?? "기록 없음"}</span>;
   return (
     <>
@@ -38,8 +51,8 @@ export function StatusText({ status, note, tieDetail = true }: { status: RecordS
         </span>
       )}
       {status.warning && (
-        <span className="badge warn" title={status.warning}>
-          검증 필요<span className="sr-only">: {status.warning}</span>
+        <span className="badge warn" title={warnDetail ? status.warning : undefined}>
+          검증 필요{warnDetail && <span className="sr-only">: {status.warning}</span>}
         </span>
       )}
     </>

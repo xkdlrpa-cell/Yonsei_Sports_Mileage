@@ -304,7 +304,7 @@ export default async function CoursePage({
                 <li key={`${r.syy}-${r.smtDivCd}`}>
                   <div className="record-head">
                     <b>{termLabel(r)}</b>
-                    <span className="status-cell"><StatusText status={st} tieDetail={false} /></span>
+                    <span className="status-cell"><StatusText status={st} tieDetail={false} warnDetail={false} /></span>
                   </div>
                   {topics.size > 1 && r.topic && <div className="muted small">{r.topic}</div>}
                   <div className="meta">

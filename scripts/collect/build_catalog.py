@@ -109,33 +109,46 @@ def _replace_atomically(path: Path, write) -> None:
     os.replace(tmp, path)
 
 
-def write_restrictions(rows: list[dict[str, str]], out_dir: Path) -> int:
-    """data/catalog/restrictions.csv 를 다시 쓴다. 수강편람에 없는 제한은 restrictions_manual.csv 에 근거와 함께 적으면 뒤에 붙는다.
+def build_restrictions(rows: list[dict[str, str]], out_dir: Path) -> list[dict[str, str]]:
+    """data/catalog/restrictions.csv 에 쓸 줄을 만든다(파일은 쓰지 않음). 수강편람에 없는 제한은 restrictions_manual.csv 에 근거와 함께 적으면 뒤에 붙는다.
     확인 필요(unverified) 분반을 학교에 확인했으면 restrictions_manual.csv 에 같은 과목·분반·연도·학기로 결과를 적는다.
     그러면 그 분반의 unverified 줄은 빠진다(운동부 전용이면 kind=athlete, 함께 듣는 과목이면 major-only 등)."""
     auto = restriction_rows(rows)
     manual_f = out_dir / "restrictions_manual.csv"
     manual = list(csv.DictReader(manual_f.open(encoding="utf-8"))) if manual_f.exists() else []
-    key = lambda r: (r["course"], r.get("section", ""), r.get("syy", ""), r.get("smtDivCd", ""))
+    for i, m in enumerate(manual, start=2):
+        if not all((m.get(k) or "").strip() for k in ("course", "kind", "label", "source")):
+            raise BuildError(f"restrictions_manual.csv {i}행: course·kind·label·source 중 빈 칸이 있음")
+    key = lambda r: (r["course"], r.get("section") or "", r.get("syy") or "", r.get("smtDivCd") or "")
     resolved = {key(m) for m in manual}
     auto = [a for a in auto if not (a["kind"] == "unverified" and key(a) in resolved)]
-    pending = [a for a in auto if a["kind"] == "unverified"]
-    for a in pending:
-        print(f"확인 필요: {a['course']}-{a['section']} {a['syy']}-{a['smtDivCd']} ({a['source']})", file=sys.stderr)
+    for a in auto:
+        if a["kind"] == "unverified":
+            print(f"확인 필요: {a['course']}-{a['section']} {a['syy']}-{a['smtDivCd']} ({a['source']})", file=sys.stderr)
+    return auto + manual
+
+
+def write_restrictions(rows: list[dict[str, str]], out_dir: Path) -> int:
+    """restrictions.csv 를 다시 쓴다(검사를 통과한 뒤 한 번에 교체)"""
+    lines = build_restrictions(rows, out_dir)
 
     def write(fh):
         w = csv.DictWriter(fh, fieldnames=RESTRICTION_FIELDS, extrasaction="ignore")
         w.writeheader()
-        w.writerows(auto + manual)
+        w.writerows(lines)
 
     _replace_atomically(out_dir / "restrictions.csv", write)
-    return len(auto) + len(manual)
+    return len(lines)
 
 
-def main(raw_dir: str, out: str) -> None:
+def main(raw_dir: str, out: str, only: str | None = None) -> None:
+    """only 가 있으면(예: "2027-1학기") 그 학기 원본만 읽는다. 정기 수집은 방금 받은 학기만 넘긴다(예전 원본 파일과 무관하게)"""
     rows = []
     raw = Path(raw_dir)
-    for f in sorted(raw.glob("rows-*.txt")):
+    files = sorted(raw.glob("rows-*.txt")) if not only else [raw / f"rows-{only}.txt"]
+    for f in files:
+        if not f.exists():
+            raise BuildError(f"{f.name} 가 없음")
         part = [parse_row(line.rstrip("\n").split("\t")) for line in f.read_text(encoding="utf-8").splitlines() if line.strip()]
         m = re.match(r"rows-(\d{4})-(.+)\.txt$", f.name)
         if not m:
@@ -160,14 +173,23 @@ def main(raw_dir: str, out: str) -> None:
         w.writeheader()
         w.writerows(rows)
 
+    # 제한 파일까지 먼저 만들어 검사한 뒤에 두 파일을 바꾼다(한쪽만 바뀐 채 멈추지 않게)
+    lines = build_restrictions(rows, Path(out).parent)
+
+    def write_r(fh):
+        w = csv.DictWriter(fh, fieldnames=RESTRICTION_FIELDS, extrasaction="ignore")
+        w.writeheader()
+        w.writerows(lines)
+
     _replace_atomically(Path(out), write)
-    n = write_restrictions(rows, Path(out).parent)
+    _replace_atomically(Path(out).parent / "restrictions.csv", write_r)
+    n = len(lines)
     print(f"{len(rows)}행 → {out}, 수강 제한 {n}줄")
 
 
 if __name__ == "__main__":
     try:
-        main(*sys.argv[1:3])
+        main(*sys.argv[1:4])
     except BuildError as e:
         print(f"멈춤(기존 CSV는 그대로): {e}", file=sys.stderr)
         raise SystemExit(1)

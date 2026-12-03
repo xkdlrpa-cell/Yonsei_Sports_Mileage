@@ -194,8 +194,8 @@ describe("athleteRestrictions", () => {
   it("실제 수집 파일: SLS4002는 전체, SLS3118·SLS1201은 일부, 확인 전 문구뿐인 SLS3204는 판단하지 않음", () => {
     const root = path.join(__dirname, "../../../data/catalog");
     const m = athleteRestrictions(readFileSync(path.join(root, "restrictions.csv"), "utf-8"), readFileSync(path.join(root, "sls_sections.csv"), "utf-8"));
-    expect(m.get("SLS4002")).toBe("all");
     // SLS4002 2024-1은 운동부·학과 병기 문구라 확인 전이고, 2025·2026은 운동부 전용 → 아는 학기는 모두 운동부 전용
+    expect(m.get("SLS4002")).toBe("all");
     expect(m.has("SLS3204")).toBe(false);
     expect(m.get("SLS3118")).toBe("partial");
     expect(m.get("SLS1201")).toBe("partial");

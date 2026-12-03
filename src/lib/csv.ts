@@ -221,6 +221,8 @@ export function attachExtras(
   records: MileageRecord[],
   rank: Map<string, RankStats>,
   topics: Record<string, string>,
+  /** 순위 집계 파일을 받은 자료인지. 아니면(파일 없음) 행이 없어도 rankMissing 을 붙이지 않는다 */
+  rankExpected = true,
 ): MileageRecord[] {
   const keys = new Set(records.map((r) => `${r.course}-${r.section}-${r.syy}-${r.smtDivCd}`));
   for (const k of rank.keys()) if (!keys.has(k)) throw new CsvError(`순위 집계 ${k}: 마일리지 결과에 없는 과목·학기`);
@@ -229,7 +231,7 @@ export function attachExtras(
     const s = rank.get(key) ?? null;
     // 결과 CSV의 확정자 최저와 순위 집계에서 따로 계산한 값이 정확히 같아야 한다(둘 다 없음도 일치로 본다)
     const mismatch = !!s && s.cutoffMlg !== r.cutoffMlg;
-    return { ...r, rank: mismatch ? null : s, rankMismatch: mismatch, rankMissing: !s, topic: topics[key] ?? null };
+    return { ...r, rank: mismatch ? null : s, rankMismatch: mismatch, rankMissing: rankExpected && !s, topic: topics[key] ?? null };
   });
 }
 

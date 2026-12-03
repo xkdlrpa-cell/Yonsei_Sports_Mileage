@@ -366,6 +366,7 @@ class UpdateTermTest(unittest.TestCase):
         self.assertEqual(only[0][-3:], ["2027", "1학기", "data/catalog/raw"])
         full = update_term.steps("2027-2", catalog_only=False)
         self.assertIn("--only-term", full[2]); self.assertEqual(full[2][-1], "2027-20")
+        self.assertEqual(only[1][-1], "2027-1학기")
         self.assertEqual(full[3][-3:], ["since", "--since", "2027-20"])
 
 
@@ -397,6 +398,26 @@ class BuildCatalogMergeTest(unittest.TestCase):
             got = [(r["syy"], r["smtDivCd"], r["course"]) for r in _csv.DictReader(out.open(encoding="utf-8"))]
         # 2026-1 은 남고, 2026-2 는 새로 받은 것으로 바뀐다
         self.assertEqual(got, [("2026", "10", "SLS1101"), ("2026", "20", "SLS1102")])
+
+
+class BuildCatalogGuardTest2(unittest.TestCase):
+    def test_bad_manual_keeps_both_files(self):
+        import csv as _csv
+        import build_catalog
+        with tempfile.TemporaryDirectory() as d:
+            raw, out = BuildCatalogGuardTest()._setup(d)
+            (raw / "list-2026-2학기.json").write_text('{"ds": [{"subjtnbCorsePrcts": "SLS1102-01-00", "atntnMattrDesc": "", "rmvlcYn": "0"}]}', encoding="utf-8")
+            (raw / "rows-2026-2.txt").rename(raw / "rows-2026-2학기.txt")
+            (raw / "rows-2025-1학기.txt").write_text("stale\n", encoding="utf-8")  # 예전 원본(목록 응답 없음)
+            (out.parent / "restrictions_manual.csv").write_text("course,section,syy,smtDivCd,kind,label,source\nSLS1,,,,athlete,,\n", encoding="utf-8")
+            before = out.read_text(encoding="utf-8")
+            with self.assertRaises(build_catalog.BuildError):
+                build_catalog.main(str(raw), str(out), "2026-2학기")
+            self.assertEqual(out.read_text(encoding="utf-8"), before)
+            # 수동 파일을 고치면 방금 받은 학기만 읽고 통과(예전 원본은 건드리지 않음)
+            (out.parent / "restrictions_manual.csv").unlink()
+            build_catalog.main(str(raw), str(out), "2026-2학기")
+            self.assertTrue((out.parent / "restrictions.csv").exists())
 
 
 class BuildCatalogGuardTest(unittest.TestCase):

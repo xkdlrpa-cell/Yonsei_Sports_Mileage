@@ -30,7 +30,8 @@ def steps(term: str, catalog_only: bool) -> list[list[str]]:
     py = sys.executable
     run = [
         ["node", "scripts/collect/fetch_catalog.js", year, f"{half}학기", "data/catalog/raw"],
-        [py, "scripts/collect/build_catalog.py", "data/catalog/raw", "data/catalog/sls_sections.csv"],
+        # 방금 받은 학기 원본만 읽는다(로컬에 남은 예전 원본 파일 때문에 멈추지 않게)
+        [py, "scripts/collect/build_catalog.py", "data/catalog/raw", "data/catalog/sls_sections.csv", f"{year}-{half}학기"],
     ]
     if not catalog_only:
         run += [

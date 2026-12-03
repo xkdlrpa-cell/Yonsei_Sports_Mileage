@@ -60,7 +60,7 @@ async function loadCollected(): Promise<Dataset> {
   return {
     source: "collected-csv",
     courses: parseCatalogCsv(catalog),
-    records: attachExtras(parseMileageCsv(mileage), stats, topics),
+    records: attachExtras(parseMileageCsv(mileage), stats, topics, !!rank),
     offerings: Object.keys(topics),
     sectionNames: parseSectionNames(catalog),
     collectedOn: dates[dates.length - 1] ?? null,
