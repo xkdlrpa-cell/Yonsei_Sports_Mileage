@@ -331,12 +331,12 @@ class RestrictionTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             raw = Path(d)
             (raw / "list-2026-2학기.json").write_text(_json.dumps({"ds": [
-                {"subjtnbCorsePrcts": "SLS1-01-00", "atntnMattrDesc": "운동부 학생 대상", "rmvlcYn": "0"},
-                {"subjtnbCorsePrcts": "SLS1-02-00", "atntnMattrDesc": None, "rmvlcYn": "1"},
+                {"subjtnbCorsePrcts": "SLS1-01-00", "atntnMattrDesc": "운동부 학생 대상", "rmvlcYn": "0", "rcognHrs": 2},
+                {"subjtnbCorsePrcts": "SLS1-02-00", "atntnMattrDesc": None, "rmvlcYn": "1", "rcognHrs": None},
             ]}), encoding="utf-8")
             got = build_catalog.list_fields(raw, "2026", "2학기")
-        self.assertEqual(got["SLS1-01-00"], {"remark": "운동부 학생 대상", "cancelled": ""})
-        self.assertEqual(got["SLS1-02-00"], {"remark": "", "cancelled": "Y"})
+        self.assertEqual(got["SLS1-01-00"], {"remark": "운동부 학생 대상", "cancelled": "", "hours": "2"})
+        self.assertEqual(got["SLS1-02-00"], {"remark": "", "cancelled": "Y", "hours": ""})
 
 
 class OnlyTermTest(unittest.TestCase):
@@ -466,3 +466,21 @@ class BuildCatalogGuardTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class KindReviewTest(unittest.TestCase):
+    def test_rooms_keep_inner_parens(self):
+        import kind_review
+        self.assertEqual(kind_review.rooms_of({"lecrmNm": "(수영장(신촌))/(체207)"}), ["수영장(신촌)", "체207"])
+        self.assertEqual(kind_review.rooms_of({"lecrmNm": "(테니스장(클레이코트)_)"}), ["테니스장(클레이코트)"])
+        self.assertEqual(kind_review.rooms_of({"lecrmNm": None}), [])
+
+    def test_suggest_only_when_both_signals_agree(self):
+        from collections import Counter
+        import kind_review
+        fac, cls = Counter({"수영장(신촌)": 3}), Counter({"체207": 2})
+        self.assertEqual(kind_review.suggest(1, [2], fac, Counter())[0], "실기")
+        self.assertEqual(kind_review.suggest(3, [3], Counter(), cls)[0], "이론")
+        self.assertEqual(kind_review.suggest(1, [2], fac, cls)[0], "확인 필요")
+        self.assertEqual(kind_review.suggest(1, [2], Counter(), cls)[0], "확인 필요")
+        self.assertEqual(kind_review.suggest(3, [], Counter(), cls)[0], "확인 필요")

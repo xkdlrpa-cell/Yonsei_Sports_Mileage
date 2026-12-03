@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildTermRows, pickRows } from "./browse";
-import { parseGrades, parseOfferings, parseRestrictionsCsv } from "./catalog";
-import { CsvError } from "./csv";
+import { applyCourseKinds, parseCourseKindsCsv, parseGrades, parseOfferings, parseRestrictionsCsv } from "./catalog";
+import { CsvError, parseCatalogCsv } from "./csv";
 import type { Course, MileageRecord } from "./types";
 
 const course = (code: string, name: string): Course => ({ code, name, category: "전공선택", kind: "미분류", evaluation: "", credits: 1 });
@@ -188,5 +188,38 @@ describe("학기별 행과 필터", () => {
     const r26 = rows4.find((r) => r.syy === 2026)!;
     expect(r26.avgChange).toBeNull();
     expect(r26.topicChanged).toBe(false);
+  });
+});
+
+describe("과목 성격(실기/이론·평가 방식·수업)", () => {
+  const head = "syy,smtDivCd,course,section,lab,grade,type,credits,name,evaluation,delivery,hours,cancelled\n";
+  it("강의 유형·주당 교시는 값이 있는 가장 최근 분반에서 읽고, 실기/이론은 미분류로 둔다", () => {
+    const [c] = parseCatalogCsv(head + "2025,10,SLS2124,01,00,2,전선,1,레크리에이션실습,절대평가,대면강의,2,\n2026,10,SLS2124,01,00,2,전선,1,레크리에이션실습,절대평가,,,Y\n");
+    expect([c.kind, c.evaluation, c.delivery, c.hours]).toEqual(["미분류", "절대평가", "대면강의", 2]);
+  });
+  it("hours 열이 없는 예전 CSV는 null", () => {
+    const [c] = parseCatalogCsv("syy,smtDivCd,course,section,lab,grade,type,credits,name,evaluation,delivery\n2026,20,SLS1104,01,00,1,전기,1,수영(1),절대평가,대면강의\n");
+    expect(c.hours).toBeNull();
+  });
+  it("확인 파일의 값과 근거만 붙고, 나머지 과목은 미분류 그대로", () => {
+    const courses = [course("SLS1104", "수영(1)"), course("SLS1201", "개론")];
+    const out = applyCourseKinds(courses, parseCourseKindsCsv("course,kind,source\nsls1104,실기,정섭 확인 2026-12-03\n"));
+    expect(out.map((c) => [c.code, c.kind, c.kindSource ?? null])).toEqual([
+      ["SLS1104", "실기", "정섭 확인 2026-12-03"],
+      ["SLS1201", "미분류", null],
+    ]);
+  });
+  it("근거 없음·모르는 값·중복·개설 목록에 없는 학정번호는 멈춘다", () => {
+    expect(() => parseCourseKindsCsv("course,kind,source\nSLS1104,실기,\n")).toThrow(CsvError);
+    expect(() => parseCourseKindsCsv("course,kind,source\nSLS1104,미분류,x\n")).toThrow(CsvError);
+    expect(() => parseCourseKindsCsv("course,kind,source\nSLS1104,실기,x\nSLS1104,이론,y\n")).toThrow(CsvError);
+    expect(() => applyCourseKinds([course("SLS1104", "수영(1)")], parseCourseKindsCsv("course,kind,source\nSLS9999,실기,x\n"))).toThrow(CsvError);
+  });
+  it("저장소의 실제 확인 파일은 형식 검사와 학정번호 검사를 통과", () => {
+    const courses = parseCatalogCsv(readFileSync(path.join(__dirname, "../../data/catalog/sls_sections.csv"), "utf-8"));
+    const rules = parseCourseKindsCsv(readFileSync(path.join(__dirname, "../../data/catalog/course_kinds.csv"), "utf-8"));
+    expect(() => applyCourseKinds(courses, rules)).not.toThrow();
+    // 수강편람에 시수가 비어 있는 과목은 건강증진이론과실제(SLS4303, 유일한 개설 학기 값이 빔) 하나뿐
+    expect(courses.filter((c) => c.hours === null).map((c) => c.code)).toEqual(["SLS4303"]);
   });
 });

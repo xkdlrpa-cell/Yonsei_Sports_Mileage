@@ -3,7 +3,7 @@ import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import { attachExtras, latestOffered, rankStatsProblem, parseCatalogCsv, parseCoursesCsv, parseMileageCsv, parseRankStatsCsv, parseSectionNames, parseTermTopics } from "./csv";
-import { parseOfferings, parseRestrictionsCsv } from "./catalog";
+import { applyCourseKinds, parseCourseKindsCsv, parseOfferings, parseRestrictionsCsv } from "./catalog";
 import type { Course, MileageRecord, Offering, SemesterCode } from "./types";
 
 export type DataSource = "supabase" | "collected-csv" | "sample-csv";
@@ -29,6 +29,7 @@ const COLLECTED = {
   mileage: path.join(/* turbopackIgnore: true */ process.cwd(), "data", "mileage", "sls_mileage.csv"),
   rank: path.join(/* turbopackIgnore: true */ process.cwd(), "data", "mileage", "sls_rank_stats.csv"),
   restrictions: path.join(/* turbopackIgnore: true */ process.cwd(), "data", "catalog", "restrictions.csv"),
+  kinds: path.join(/* turbopackIgnore: true */ process.cwd(), "data", "catalog", "course_kinds.csv"),
 };
 
 async function exists(p: string): Promise<boolean> {
@@ -48,18 +49,19 @@ export async function pickSource(env: Record<string, string | undefined> = proce
 }
 
 async function loadCollected(): Promise<Dataset> {
-  const [catalog, mileage, rank, restrictions] = await Promise.all([
+  const [catalog, mileage, rank, restrictions, kinds] = await Promise.all([
     readFile(COLLECTED.catalog, "utf-8"),
     readFile(COLLECTED.mileage, "utf-8"),
     (await exists(COLLECTED.rank)) ? readFile(COLLECTED.rank, "utf-8") : Promise.resolve(""),
     (await exists(COLLECTED.restrictions)) ? readFile(COLLECTED.restrictions, "utf-8") : Promise.resolve(""),
+    (await exists(COLLECTED.kinds)) ? readFile(COLLECTED.kinds, "utf-8") : Promise.resolve(""),
   ]);
   const stats = rank ? parseRankStatsCsv(rank) : new Map();
   const topics = parseTermTopics(catalog);
   const dates = [...stats.values()].map((s) => s.checkedOn).filter(Boolean).sort();
   return {
     source: "collected-csv",
-    courses: parseCatalogCsv(catalog),
+    courses: applyCourseKinds(parseCatalogCsv(catalog), kinds ? parseCourseKindsCsv(kinds) : []),
     records: attachExtras(parseMileageCsv(mileage), stats, topics, !!rank),
     offerings: Object.keys(topics),
     sectionNames: parseSectionNames(catalog),
