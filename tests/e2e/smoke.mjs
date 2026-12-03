@@ -129,16 +129,17 @@ for (const [label, viewport] of [["모바일", { width: 375, height: 800 }], ["P
     await pg.close();
   });
 
-  await check(`${label}: 운동부·학과 병기 문구 과목(여가학)은 숨기지 않고 확인 필요로 표시`, async () => {
+  await check(`${label}: 운동부 전용으로 확인한 여가학은 기본으로 숨기고, 포함하면 보임`, async () => {
     // 다른 검사와 상태가 섞이지 않게 새 탭에서 본다
     const pg = await page.context().newPage();
     await openHome(pg);
     await pg.getByRole("searchbox").fill("SLS3204");
     await pg.waitForTimeout(200);
-    assert.equal(await pg.locator(list).count(), 1);
-    const text = await pg.locator(list).first().innerText();
-    assert.match(text, /운동부 대상 병기·확인 필요/);
-    assert.doesNotMatch(text, /운동부 전용/);
+    assert.equal(await pg.locator(list).count(), 0);
+    assert.match(await pg.locator("main").innerText(), /운동부 전용 1개 숨김/);
+    await pg.getByLabel("운동부 전용 과목 포함").check();
+    await pg.waitForTimeout(200);
+    assert.match(await pg.locator(list).first().innerText(), /운동부 전용/);
     await pg.close();
   });
 
