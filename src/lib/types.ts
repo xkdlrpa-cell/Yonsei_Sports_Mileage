@@ -20,6 +20,12 @@ export interface Course {
   /** 평가 방식(상대평가/절대평가 등). 원문 그대로 둔다 */
   evaluation: string;
   credits: number;
+  /** 실기/이론 구분의 근거(data/catalog/course_kinds.csv 의 source). 미분류면 없음 */
+  kindSource?: string;
+  /** 강의 유형(대면강의·원격강의 등, 최근 개설 학기 수강편람 원문). 모르면 빈 문자열 */
+  delivery?: string;
+  /** 주당 수업 교시 수(최근 개설 학기). 모르면 null */
+  hours?: number | null;
 }
 
 /**

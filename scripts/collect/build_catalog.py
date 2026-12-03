@@ -20,7 +20,7 @@ class BuildError(Exception):
 CODE = re.compile(r"SLS\d{4}-\d{2}-\d{2}")
 TERM = re.compile(r"(\d{4})-(1학기|2학기|여름학기|겨울학기)")
 SEMESTER = {"1학기": "10", "여름학기": "11", "2학기": "20", "겨울학기": "21"}
-FIELDS = ["syy", "smtDivCd", "course", "section", "lab", "grade", "type", "credits", "name", "evaluation", "delivery", "cancelled", "remark"]
+FIELDS = ["syy", "smtDivCd", "course", "section", "lab", "grade", "type", "credits", "name", "evaluation", "delivery", "hours", "cancelled", "remark"]
 
 
 def parse_row(cells: list[str]) -> dict[str, str]:
@@ -52,7 +52,7 @@ def parse_row(cells: list[str]) -> dict[str, str]:
 
 
 def list_fields(raw_dir: Path, syy: str, smt_name: str) -> dict[str, dict[str, str]]:
-    """fetch_catalog.js 가 저장한 목록 응답(list-*.json)에서 분반별 기타유의사항·폐강 여부를 읽는다.
+    """fetch_catalog.js 가 저장한 목록 응답(list-*.json)에서 분반별 기타유의사항·폐강 여부·주당 교시 수를 읽는다.
     화면 표는 가로로 가려진 칸을 비워 그리기 때문에 이 두 값은 응답 원본이 정확하다(2026-12-02 확인)."""
     f = raw_dir / f"list-{syy}-{smt_name}.json"
     if not f.exists():
@@ -66,7 +66,12 @@ def list_fields(raw_dir: Path, syy: str, smt_name: str) -> dict[str, dict[str, s
     if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
         raise BuildError(f"{f.name}: 분반 목록(리스트) 형식이 아님")
     return {
-        r["subjtnbCorsePrcts"]: {"remark": (r.get("atntnMattrDesc") or "").strip(), "cancelled": "Y" if str(r.get("rmvlcYn")) == "1" else ""}
+        r["subjtnbCorsePrcts"]: {
+            "remark": (r.get("atntnMattrDesc") or "").strip(),
+            "cancelled": "Y" if str(r.get("rmvlcYn")) == "1" else "",
+            # rcognHrs: 주당 수업 교시 수. 강의시간 칸('목7,8' → 2)과 두 값이 다 있는 342개 분반에서 모두 일치(2024-1~2026-2, 2026-12-03 확인). 없으면 빈 칸
+            "hours": str(r["rcognHrs"]) if isinstance(r.get("rcognHrs"), int) and r["rcognHrs"] > 0 else "",
+        }
         for r in rows
         if r.get("subjtnbCorsePrcts")
     }

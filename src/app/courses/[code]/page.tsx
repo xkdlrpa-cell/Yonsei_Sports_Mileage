@@ -4,7 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { loadDataset } from "@/lib/data";
 import { compareTerm, competitionRate, courseTrend, priorityNote, recordStatus, sameTopic, shortStatus, topicDiffers, summarizeCourses, termLabel, termRange } from "@/lib/mileage";
-import type { MileageRecord, TermKey } from "@/lib/types";
+import type { Course, MileageRecord, TermKey } from "@/lib/types";
 import { StatusText } from "../../CourseBrowser";
 
 const shortTerm = (t: TermKey) =>
@@ -16,6 +16,51 @@ const shortTerm = (t: TermKey) =>
  */
 /** 차트에는 검증이 끝난 확정자 최저만 그린다(검증 필요·잠정 값은 표에서만) */
 const shownCutoff = (r: MileageRecord) => (recordStatus(r).kind === "cutoff" ? r.cutoffMlg : null);
+
+/** 평가 방식 한 줄 설명. 수강편람 원문 값이 이 둘이 아니면 설명 없이 원문만 보여 준다 */
+const EVALUATION_NOTE: Record<string, string> = {
+  절대평가: "수강생끼리 등급 비율을 나누지 않고 평가",
+  "P/NP": "등급 없이 통과(P)·미통과(NP)로만 평가",
+};
+
+function CourseFacts({ course, basis }: { course: Course; basis: string | null }) {
+  const lesson = [course.delivery, course.hours ? `주 ${course.hours}교시` : "", course.credits ? `${course.credits}학점` : ""].filter(Boolean);
+  return (
+    <section className="card facts" aria-labelledby="facts-title">
+      <h2 id="facts-title">과목 성격</h2>
+      <dl>
+        <div>
+          <dt>실기/이론</dt>
+          <dd>
+            {course.kind === "미분류" || !course.kindSource ? (
+              <>
+                <span className="muted">확인 전</span>
+                <span className="fact-note">수강편람에 실기/이론 칸이 없어, 학과 학생이 확인한 과목만 표시합니다</span>
+              </>
+            ) : (
+              <>
+                <b>{course.kind}</b>
+                <span className="fact-note">근거: {course.kindSource}</span>
+              </>
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt>평가 방식</dt>
+          <dd>
+            {course.evaluation ? <b>{course.evaluation}</b> : <span className="muted">정보 없음</span>}
+            {EVALUATION_NOTE[course.evaluation] && <span className="fact-note">{EVALUATION_NOTE[course.evaluation]}</span>}
+          </dd>
+        </div>
+        <div>
+          <dt>수업</dt>
+          <dd>{lesson.length ? lesson.join(" · ") : <span className="muted">정보 없음</span>}</dd>
+        </div>
+      </dl>
+      {basis && <p className="fact-note">평가 방식·수업은 수강편람 {basis} 기준</p>}
+    </section>
+  );
+}
 
 function TrendChart({ terms, rows, missing }: { terms: TermKey[]; rows: MileageRecord[]; missing: (t: TermKey) => string }) {
   if (rows.length === 0) return <p className="muted">이 분반은 기록이 없습니다.</p>;
@@ -176,6 +221,10 @@ export default async function CoursePage({
     ?.filter((o) => o.course === code && (!section || o.section === section))
     .sort((a, b) => compareTerm(a, b))
     .pop();
+  // 과목 성격(평가 방식·강의 유형·주당 교시)을 읽은 학기: 분반과 상관없이 이 과목이 실제로 열린 가장 최근 학기
+  // 폐강 학기는 기준으로 쓰지 않는다(csv.ts parseCatalogCsv 와 같은 규칙). 모두 폐강이면 가장 최근 학기
+  const ofCourse = catalog?.filter((o) => o.course === code).sort((a, b) => compareTerm(a, b)) ?? [];
+  const latestAny = ofCourse.filter((o) => !o.cancelled).pop() ?? ofCourse[ofCourse.length - 1];
   const otherAthlete = catalog?.some(
     (o) => o.course === code && o.section !== latestOffering?.section && o.restrictions.some((x) => x.kind === "athlete"),
   );
@@ -188,7 +237,7 @@ export default async function CoursePage({
       {sectionName && sectionName !== course?.name && <p className="subtitle">{sectionName}</p>}
       <p className="lead">
         {code}{section && `-${section}`}
-        {course && <> · {course.category}{course.kind !== "미분류" && ` · ${course.kind}`} · {course.evaluation} · {course.credits}학점</>}
+        {course && <> · {course.category} · {course.credits}학점</>}
       </p>
 
       {latestOffering && (latestOffering.restrictions.length > 0 || latestOffering.remark) && (
@@ -233,6 +282,8 @@ export default async function CoursePage({
         </div>
       )}
       {lastStatus?.warning && <p className="note warn-note">검증 필요: {lastStatus.warning}. 수강편람 화면에서 직접 확인해 주세요.</p>}
+
+      {course && <CourseFacts course={course} basis={latestAny ? termLabel(latestAny) : null} />}
 
       {last && (
         <>
