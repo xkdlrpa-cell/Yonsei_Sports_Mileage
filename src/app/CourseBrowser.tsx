@@ -26,19 +26,33 @@ function Change({ value }: { value: number | null }) {
   );
 }
 
-export function StatusText({ status, note }: { status: RecordStatus | null; note?: string | null }) {
+/**
+ * tieDetail=false 면 동점 설명을, warnDetail=false 면 검증 필요 사유를 스크린리더용으로 넣지 않는다
+ * (바로 옆에 같은 설명을 글로 보여 주는 모바일 카드에서 두 번 읽히지 않게)
+ */
+export function StatusText({
+  status,
+  note,
+  tieDetail = true,
+  warnDetail = true,
+}: {
+  status: RecordStatus | null;
+  note?: string | null;
+  tieDetail?: boolean;
+  warnDetail?: boolean;
+}) {
   if (!status) return <span className="muted">{note ?? "기록 없음"}</span>;
   return (
     <>
       {status.kind === "cutoff" ? <b>{status.text}</b> : <span className="muted">{status.text}</span>}
       {status.tie && (
-        <span className="badge tie" title={status.tie}>
-          동점 갈림<span className="sr-only">: {status.tie}</span>
+        <span className="badge tie" title={tieDetail ? status.tie : undefined}>
+          동점 갈림{tieDetail && <span className="sr-only">: {status.tie}</span>}
         </span>
       )}
       {status.warning && (
-        <span className="badge warn" title={status.warning}>
-          검증 필요<span className="sr-only">: {status.warning}</span>
+        <span className="badge warn" title={warnDetail ? status.warning : undefined}>
+          검증 필요{warnDetail && <span className="sr-only">: {status.warning}</span>}
         </span>
       )}
     </>
@@ -81,7 +95,7 @@ export default function CourseBrowser({
   const [withAthlete, setWithAthlete] = useState(false);
   const [sort, setSort] = useState<Sort>("rate");
   const categories = useMemo(() => ["전체", ...[...new Set(rows.map((r) => r.category))].sort()], [rows]);
-  const grades = useMemo(() => [...new Set(rows.map((r) => r.grade).filter((g): g is number => g !== null))].sort(), [rows]);
+  const grades = useMemo(() => [...new Set(rows.flatMap((r) => r.grades))].sort((a, b) => a - b), [rows]);
   const picked = useMemo(() => pickRows(rows, { year, smtDivCd: smt }) as CourseRow[], [rows, year, smt]);
 
   const [shown, hiddenAthlete] = useMemo(() => {
@@ -100,7 +114,7 @@ export default function CourseBrowser({
           (category === "전체" || r.category === category) &&
           (!overOnly || r.status?.kind === "cutoff" || r.status?.kind === "provisional" || r.status?.kind === "unknown") &&
           (!nowOnly || r.offeredNow) &&
-          (grade === null || r.grade === grade),
+          (grade === null || r.grades.includes(grade)),
       );
     // 다른 조건에 맞는 과목 중 운동부 전용이라 숨긴 수를 함께 센다
     const visible = withAthlete ? list : list.filter(({ r }) => r.athlete !== "all");
@@ -226,7 +240,7 @@ export default function CourseBrowser({
                     {r.code}
                     {r.section && (topic && topic.section !== r.section ? ` · 수치는 ${r.section}분반 기준` : `-${r.section}`)}
                     {r.sections > 1 && ` · 분반 ${r.sections}개`}
-                    {r.grade !== null && ` · ${r.grade}학년`}
+                    {r.grades.length > 0 && ` · ${r.grades.join("·")}학년`}
                   </div>
                 </td>
                 <td className="tags-cell">
@@ -260,7 +274,7 @@ export default function CourseBrowser({
               <div className="muted small">
                 {r.code}
                 {r.section && (topic && topic.section !== r.section ? ` · 수치는 ${r.section}분반 기준` : `-${r.section}`)} · {r.category}
-                {r.grade !== null && ` · ${r.grade}학년`}
+                {r.grades.length > 0 && ` · ${r.grades.join("·")}학년`}
                 {r.sections > 1 && ` · 분반 ${r.sections}개`}
                 {r.offeredNow && offeredLabel && ` · ${offeredLabel} 개설`}
               </div>
@@ -271,7 +285,7 @@ export default function CourseBrowser({
                   경쟁률 <b>{r.rate === null ? "–" : `${r.rate.toFixed(2)}:1`}</b>
                 </span>
                 <span>
-                  확정자 최저 <StatusText status={r.status} note={r.note} />
+                  확정자 최저 <StatusText status={r.status} note={r.note} tieDetail={false} />
                 </span>
                 {r.status?.tie && <span className="tie-text">{r.status.tie}</span>}
                 {r.avg !== null && (

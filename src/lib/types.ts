@@ -49,6 +49,8 @@ export interface MileageRecord {
   rank?: RankStats | null;
   /** 순위 집계가 이 결과와 맞지 않아 버렸으면 true(화면에 검증 필요 표시) */
   rankMismatch?: boolean;
+  /** 순위 집계를 받는 자료인데 이 학기 행이 없으면 true(정원 초과 학기의 숫자를 검증 필요로 둔다) */
+  rankMissing?: boolean;
   /** 그 학기 그 분반의 교과목명(분반마다 주제가 다른 과목은 주제 포함). 모르면 null */
   topic?: string | null;
 }
@@ -87,7 +89,8 @@ export interface TermKey {
 }
 
 /** 수강 제한 종류. athlete: 운동부(체육특기자)만 수강, major-only: 특정 학과 학생만 수강 */
-export type RestrictionKind = "athlete" | "major-only";
+/** athlete: 운동부 전용, major-only: 타과 수강불가, unverified: 운동부 문구가 다른 대상과 함께 적혀 있어 사람이 확인해야 함 */
+export type RestrictionKind = "athlete" | "major-only" | "unverified";
 
 export interface Restriction {
   kind: RestrictionKind;
@@ -105,7 +108,8 @@ export interface Offering {
   smtDivCd: SemesterCode;
   name: string;
   /** 권장 학년. 모르면 null */
-  grade: number | null;
+  /** 권장 학년(수강편람 "2,3,4" 같은 여러 학년 포함). 모르면 빈 배열 */
+  grades: number[];
   /** 수강편람 '폐강 여부'가 폐강 */
   cancelled: boolean;
   /** 수강편람 '기타유의사항' 원문 */

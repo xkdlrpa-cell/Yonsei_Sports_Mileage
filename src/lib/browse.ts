@@ -1,4 +1,4 @@
-import { compareTerm, competitionRate, recordStatus, sameTopic, termLabel, type RecordStatus } from "./mileage";
+import { compareTerm, competitionRate, recordStatus, sameTopic, termLabel, topicDiffers, type RecordStatus } from "./mileage";
 import type { Course, MileageRecord, Offering, SemesterCode, TermKey } from "./types";
 
 /** 과목 하나의 학기 하나. 첫 화면은 이 행들 중 필터에 맞는 학기를 과목마다 하나씩 고른다 */
@@ -8,8 +8,8 @@ export interface TermRow {
   code: string;
   name: string;
   category: string;
-  /** 그 학기 개설 목록의 권장 학년. 모르면 null */
-  grade: number | null;
+  /** 그 학기 개설 목록의 권장 학년(여러 학년 대상이면 모두). 모르면 빈 배열 */
+  grades: number[];
   syy: number;
   smtDivCd: SemesterCode;
   term: string;
@@ -22,7 +22,7 @@ export interface TermRow {
   rate: number | null;
   status: RecordStatus | null;
   avg: number | null;
-  /** 같은 분반의 직전 개설 학기 대비 평균 변화 */
+  /** 같은 분반의 직전 개설 학기 대비 평균 변화. 직전 개설 학기에 비교할 결과가 없으면 null */
   avgChange: number | null;
   topicChanged: boolean;
   /** 결과가 없는 이유. 폐강 / 결과 발표 전 / 결과 없음 */
@@ -56,6 +56,19 @@ export function buildTermRows(courses: Course[], records: MileageRecord[], catal
   const latestResult = records.reduce<TermKey | null>((m, r) => (!m || compareTerm(r, m) > 0 ? r : m), null);
   const byCourse = new Map<string, MileageRecord[]>();
   for (const r of records) byCourse.set(r.course, [...(byCourse.get(r.course) ?? []), r]);
+  // 분반마다 주제가 다른 과목(UT세미나 등)은 분반 하나를 한 줄로 따로 보여 준다. 사실상 다른 수업이기 때문이다.
+  // 한 학기라도 그런 적이 있으면 모든 학기를 분반별로 나눈다(학기마다 목록 키가 바뀌어 같은 과목이 두 줄로 섞이지 않게)
+  const splitCourses = new Set<string>();
+  for (const [k, list] of offs) {
+    if (new Set(list.map((o) => o.name.replace(/\s+/g, ""))).size > 1) splitCourses.add(k.split("@")[0]);
+  }
+  /** 같은 과목·분반이 t 이전에 마지막으로 열린(폐강 아닌) 학기. 개설 목록이 없으면 결과가 있는 학기로 대신한다 */
+  const prevOffered = (code: string, section: string, t: TermKey): TermKey | null => {
+    const pool: TermKey[] = catalog
+      ? catalog.filter((o) => o.course === code && o.section === section && !o.cancelled)
+      : (byCourse.get(code) ?? []).filter((r) => r.section === section);
+    return pool.filter((x) => compareTerm(x, t) < 0).sort(compareTerm).pop() ?? null;
+  };
 
   const out: TermRow[] = [];
   for (const k of new Set([...recs.keys(), ...offs.keys()])) {
@@ -66,8 +79,7 @@ export function buildTermRows(courses: Course[], records: MileageRecord[], catal
     const allOffs = offs.get(k) ?? [];
     const c = courseOf.get(code);
     const courseName = c?.name ?? allOffs[0]?.name ?? code;
-    // 분반마다 주제가 다른 과목(UT세미나 등)은 분반 하나를 한 줄로 따로 보여 준다. 사실상 다른 수업이기 때문이다
-    const split = new Set(allOffs.map((o) => o.name.replace(/\s+/g, ""))).size > 1;
+    const split = splitCourses.has(code);
     const groups: { section: string | null; list: MileageRecord[]; offered: Offering[] }[] = split
       ? [...new Set([...allOffs.map((o) => o.section), ...allRecs.map((r) => r.section)])].sort().map((sec) => ({
           section: sec,
@@ -86,12 +98,11 @@ export function buildTermRows(courses: Course[], records: MileageRecord[], catal
       let avgChange: number | null = null;
       let topicChanged = false;
       if (rep) {
-        const prev = (byCourse.get(code) ?? [])
-          .filter((r) => r.section === rep.section && compareTerm(r, rep) < 0)
-          .sort(compareTerm)
-          .pop();
-        topicChanged = !!prev && !sameTopic(prev.topic, rep.topic);
-        if (prev && !topicChanged && prev.avgMlg !== null && rep.avgMlg !== null) {
+        // 직전 '개설' 학기를 먼저 찾고, 그 학기에 결과가 있을 때만 비교한다(결과 없는 학기를 건너뛰어 더 옛 학기와 비교하지 않음)
+        const pt = prevOffered(code, rep.section, rep);
+        const prev = pt ? (byCourse.get(code) ?? []).find((r) => r.section === rep.section && compareTerm(r, pt) === 0) : undefined;
+        topicChanged = !!prev && topicDiffers(prev.topic, rep.topic);
+        if (prev && sameTopic(prev.topic, rep.topic) && prev.avgMlg !== null && rep.avgMlg !== null) {
           avgChange = Math.round((rep.avgMlg - prev.avgMlg) * 10) / 10;
         }
       }
@@ -110,7 +121,7 @@ export function buildTermRows(courses: Course[], records: MileageRecord[], catal
         code,
         name,
         category: c?.category ?? "기타",
-        grade: offered.find((o) => o.grade !== null)?.grade ?? null,
+        grades: [...new Set(offered.flatMap((o) => o.grades))].sort((a, b) => a - b),
         syy: t.syy,
         smtDivCd: t.smtDivCd,
         term: termLabel(t),

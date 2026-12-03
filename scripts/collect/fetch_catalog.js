@@ -7,6 +7,7 @@
 const { chromium } = require("playwright");
 const fs = require("fs");
 const path = require("path");
+const { isBlocking } = require("./blocking");
 
 const URL = "https://underwood1.yonsei.ac.kr/com/lgin/SsoCtr/initExtPageWork.do?link=handbList&locale=ko";
 
@@ -19,7 +20,7 @@ const URL = "https://underwood1.yonsei.ac.kr/com/lgin/SsoCtr/initExtPageWork.do?
   const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
   const b = await chromium.launch(proxy ? { proxy: { server: proxy } } : {});
   const p = await (await b.newContext({ viewport: { width: 1600, height: 1000 }, locale: "ko-KR" })).newPage();
-  // 학교 서버가 거절(403·429·5xx)하면 즉시 멈춘다. 재시도하지 않는다
+  // 학교 서버가 거절하면 즉시 멈춘다. 재시도하지 않는다
   let blocked = null;
   // 목록 조회 응답(JSON)을 함께 보관한다. 그리드는 가로로 가려진 칸(기타유의사항 등)을 비워 그리므로, 그 값은 응답에서 읽는다
   const listResponses = [];
@@ -33,10 +34,8 @@ const URL = "https://underwood1.yonsei.ac.kr/com/lgin/SsoCtr/initExtPageWork.do?
     }
   });
   p.on("response", (r) => {
-    if (!r.url().includes("yonsei.ac.kr")) return;
-    // 403·429는 어디서든 차단으로 본다. 5xx는 조회 요청일 때만(페이지의 기기 확인 요청 findClientDevice.do는 평소에도 500을 줌)
-    const isQuery = /findAtnlcHandbList|findSchSlesHandbList/.test(r.url());
-    if (r.status() === 403 || r.status() === 429 || (isQuery && r.status() >= 500)) blocked = `${r.status()} ${r.url()}`;
+    // 멈추는 기준은 blocking.js 에 있다(403·429는 모든 학교 요청, 5xx는 목록 조회 요청만)
+    if (isBlocking(r.status(), r.url())) blocked = `${r.status()} ${r.url()}`;
   });
   const checkBlocked = async () => {
     if (blocked) {
@@ -137,9 +136,14 @@ const URL = "https://underwood1.yonsei.ac.kr/com/lgin/SsoCtr/initExtPageWork.do?
     console.error(`검증 실패: 총건수 ${total}, 읽은 행 ${rows.length}, 번호 연속 ${contiguous}. ${tmp} 를 확인하고 다시 실행`);
     process.exit(1);
   }
+  // 목록 응답이 없으면 기타유의사항(수강 제한)을 읽을 수 없다. 예전 응답 파일과 짝이 어긋나지 않게 여기서 멈춘다
+  if (!listResponses.length) {
+    console.error(`검증 실패: 목록 조회 응답(findAtnlcHandbList)을 받지 못함. ${tmp} 를 확인하고 다시 실행`);
+    process.exit(1);
+  }
   fs.renameSync(tmp, file);
   fs.writeFileSync(path.join(outDir, `header-${syy}-${smt}.txt`), header.join("\t") + "\n");
-  if (listResponses.length) fs.writeFileSync(path.join(outDir, `list-${syy}-${smt}.json`), JSON.stringify(listResponses[listResponses.length - 1]));
+  fs.writeFileSync(path.join(outDir, `list-${syy}-${smt}.json`), JSON.stringify(listResponses[listResponses.length - 1]));
   console.log(`총건수 ${total}, 읽은 행 ${rows.length} → ${file}`);
 })().catch((e) => {
   console.error(e.message);

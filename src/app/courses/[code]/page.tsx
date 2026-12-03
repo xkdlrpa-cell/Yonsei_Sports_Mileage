@@ -3,7 +3,7 @@ export const revalidate = 3600;
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { loadDataset } from "@/lib/data";
-import { compareTerm, competitionRate, courseTrend, priorityNote, recordStatus, sameTopic, shortStatus, summarizeCourses, termLabel, termRange } from "@/lib/mileage";
+import { compareTerm, competitionRate, courseTrend, priorityNote, recordStatus, sameTopic, shortStatus, topicDiffers, summarizeCourses, termLabel, termRange } from "@/lib/mileage";
 import type { MileageRecord, TermKey } from "@/lib/types";
 import { StatusText } from "../../CourseBrowser";
 
@@ -31,8 +31,9 @@ function TrendChart({ terms, rows, missing }: { terms: TermKey[]; rows: MileageR
     at.forEach((r, i) => {
       const v = r ? get(r) : null;
       const prev = i > 0 ? at[i - 1] : null;
-      const topicChanged = !!r && !!prev && !sameTopic(r.topic, prev.topic);
-      if (v === null || topicChanged) {
+      // 주제가 같다고 확인된 학기끼리만 선으로 잇는다
+      const notSame = !!r && !!prev && !sameTopic(r.topic, prev.topic);
+      if (v === null || notSame) {
         if (cur.length) out.push(cur);
         cur = [];
       }
@@ -43,7 +44,7 @@ function TrendChart({ terms, rows, missing }: { terms: TermKey[]; rows: MileageR
   };
   const ticks = [0, Math.round(max / 2), max];
   const topicBreaks = at
-    .map((r, i) => (i > 0 && r && at[i - 1] && !sameTopic(r.topic, at[i - 1]!.topic) ? i : -1))
+    .map((r, i) => (i > 0 && r && at[i - 1] && topicDiffers(r.topic, at[i - 1]!.topic) ? i : -1))
     .filter((i) => i > 0);
   return (
     <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="학기별 평균 마일리지와 확정자 최저 마일리지 추이. 아래 기록 표에 같은 숫자가 있습니다.">
@@ -195,7 +196,8 @@ export default async function CoursePage({
           {latestOffering.restrictions.map((x) => (
             <p key={x.label}>
               <b>{x.kind === "athlete" ? "운동부 전용" : x.label}</b>
-              {x.kind === "athlete" && " · 일반 학생은 신청할 수 없습니다"} ({termLabel(latestOffering)}, 근거: {x.source})
+              {x.kind === "athlete" && " · 일반 학생은 신청할 수 없습니다"}
+              {x.kind === "unverified" && " · 운동부 학생만 듣는다는 뜻인지, 운동부와 두 학과 학생이 함께 듣는다는 뜻인지 학교 확인 전입니다"} ({termLabel(latestOffering)}, 근거: {x.source})
             </p>
           ))}
           {latestOffering.remark && !latestOffering.restrictions.length && (
@@ -302,7 +304,7 @@ export default async function CoursePage({
                 <li key={`${r.syy}-${r.smtDivCd}`}>
                   <div className="record-head">
                     <b>{termLabel(r)}</b>
-                    <span className="status-cell"><StatusText status={st} /></span>
+                    <span className="status-cell"><StatusText status={st} tieDetail={false} warnDetail={false} /></span>
                   </div>
                   {topics.size > 1 && r.topic && <div className="muted small">{r.topic}</div>}
                   <div className="meta">

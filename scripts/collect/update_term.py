@@ -4,7 +4,7 @@
   python scripts/collect/update_term.py --term 2027-1                  # 수강신청 결과가 나온 뒤: 목록 + 결과 + 순위 집계
 
 --term 을 빼면 오늘 날짜로 정한다(1~6월 → 그해 1학기, 7~12월 → 그해 2학기).
-모든 단계는 기존 규칙을 그대로 따른다: 요청 간격 2초, 403·429·5xx에서 재시도 없이 멈춤, 학생 단위 행 저장 안 함.
+모든 단계는 기존 규칙을 그대로 따른다: 요청 간격 2초, 학교 서버가 거절하면 재시도 없이 멈춤(세부 기준은 docs/DATA_POLICY.md 갱신 절), 학생 단위 행 저장 안 함.
 한 단계라도 실패하면 뒤 단계를 하지 않고 1을 돌려준다. 결과 파일 커밋·PR은 실행한 쪽이 한다.
 """
 
@@ -30,7 +30,8 @@ def steps(term: str, catalog_only: bool) -> list[list[str]]:
     py = sys.executable
     run = [
         ["node", "scripts/collect/fetch_catalog.js", year, f"{half}학기", "data/catalog/raw"],
-        [py, "scripts/collect/build_catalog.py", "data/catalog/raw", "data/catalog/sls_sections.csv"],
+        # 방금 받은 학기 원본만 읽는다(로컬에 남은 예전 원본 파일 때문에 멈추지 않게)
+        [py, "scripts/collect/build_catalog.py", "data/catalog/raw", "data/catalog/sls_sections.csv", f"{year}-{half}학기"],
     ]
     if not catalog_only:
         run += [

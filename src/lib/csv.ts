@@ -214,12 +214,15 @@ export function parseRankStatsCsv(text: string): Map<string, RankStats> {
 /**
  * 마일리지 결과에 순위 집계와 학기별 분반 이름을 붙인다.
  * 순위 집계가 결과에 없는 과목·학기를 가리키면 멈춘다(파일 짝이 틀린 것).
+ * 순위 집계가 없는 행은 rankMissing 으로 표시한다(정원 초과 학기면 숫자를 검증 필요로 둔다).
  * 한 행의 확정자 최저가 순위 집계와 맞지 않으면 사이트 전체를 멈추지 않고 그 행의 집계를 버린 뒤 rankMismatch 로 표시한다.
  */
 export function attachExtras(
   records: MileageRecord[],
   rank: Map<string, RankStats>,
   topics: Record<string, string>,
+  /** 순위 집계 파일을 받은 자료인지. 아니면(파일 없음) 행이 없어도 rankMissing 을 붙이지 않는다 */
+  rankExpected = true,
 ): MileageRecord[] {
   const keys = new Set(records.map((r) => `${r.course}-${r.section}-${r.syy}-${r.smtDivCd}`));
   for (const k of rank.keys()) if (!keys.has(k)) throw new CsvError(`순위 집계 ${k}: 마일리지 결과에 없는 과목·학기`);
@@ -228,11 +231,11 @@ export function attachExtras(
     const s = rank.get(key) ?? null;
     // 결과 CSV의 확정자 최저와 순위 집계에서 따로 계산한 값이 정확히 같아야 한다(둘 다 없음도 일치로 본다)
     const mismatch = !!s && s.cutoffMlg !== r.cutoffMlg;
-    return { ...r, rank: mismatch ? null : s, rankMismatch: mismatch, topic: topics[key] ?? null };
+    return { ...r, rank: mismatch ? null : s, rankMismatch: mismatch, rankMissing: rankExpected && !s, topic: topics[key] ?? null };
   });
 }
 
-/** 개설 목록의 가장 최근 학기와 그 학기에 열린 학정번호 */
+/** 개설 목록의 가장 최근 학기와 그 학기에 열린(폐강 아닌 분반이 있는) 학정번호 */
 export function latestOffered(text: string): { syy: number; smtDivCd: SemesterCode; codes: string[] } | null {
   const list = rows(text);
   if (!list.length) return null;
@@ -240,9 +243,11 @@ export function latestOffered(text: string): { syy: number; smtDivCd: SemesterCo
   const rank = (r: Record<string, string>) => Number(r.syy) * 10 + (order[r.smtDivCd] ?? 0);
   const best = Math.max(...list.map(rank));
   const top = list.filter((r) => rank(r) === best);
+  // 폐강 아닌 분반이 하나라도 있는 과목만 '개설'로 본다(분반별 줄과 같은 기준)
+  const live = top.filter((r) => r.cancelled !== "Y");
   return {
     syy: Number(top[0].syy),
     smtDivCd: top[0].smtDivCd as SemesterCode,
-    codes: [...new Set(top.map((r) => r.course.toUpperCase()))],
+    codes: [...new Set(live.map((r) => r.course.toUpperCase()))],
   };
 }

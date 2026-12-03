@@ -191,9 +191,10 @@ describe("athleteRestrictions", () => {
   it("빈 칸은 모든 분반·학기", () => {
     expect(athleteRestrictions(head + "SLS3118,,,,athlete,운동부,x\n", cat).get("SLS3118")).toBe("all");
   });
-  it("실제 수집 파일: SLS4002·SLS3204는 전체, SLS3118·SLS1201은 일부", () => {
+  it("실제 수집 파일: SLS4002·SLS3204(수동 확인)는 전체, SLS3118·SLS1201은 일부", () => {
     const root = path.join(__dirname, "../../../data/catalog");
     const m = athleteRestrictions(readFileSync(path.join(root, "restrictions.csv"), "utf-8"), readFileSync(path.join(root, "sls_sections.csv"), "utf-8"));
+    // SLS4002 2024-1은 운동부·학과 병기 문구라 확인 전이고, 2025·2026은 운동부 전용 → 아는 학기는 모두 운동부 전용
     expect(m.get("SLS4002")).toBe("all");
     expect(m.get("SLS3204")).toBe("all");
     expect(m.get("SLS3118")).toBe("partial");
