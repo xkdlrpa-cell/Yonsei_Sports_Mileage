@@ -46,8 +46,8 @@ describe("개설 정보와 제한", () => {
     // 2026-1 여가학: "운동부 학생 대상, 체육교육학과, 스포츠응용산업학과 대상(타과 학부생 수강불가)".
     // 자동으로는 확인 필요였고, 2026-12-03 재학생 확인으로 restrictions_manual.csv 에 운동부 전용을 적어 확인 필요 줄이 빠졌다
     expect(of("SLS3204", "2026")).toEqual(["athlete", "major-only"]);
-    // 같은 과목이 다음 해에 운동부만 적힌 문구로 바뀌면 운동부 전용
-    expect(of("SLS4002", "2024")).toEqual(["major-only", "unverified"]);
+    // SLS4002 2024-1도 같은 문구였고 같은 확인으로 운동부 전용
+    expect(of("SLS4002", "2024")).toEqual(["athlete", "major-only"]);
     expect(of("SLS4002", "2025")).toEqual(["athlete"]);
   });
 
