@@ -91,7 +91,8 @@ for (const [label, viewport] of [["모바일", { width: 375, height: 800 }], ["P
     assert.match(facts, /대면강의 · 주 2교시 · 1학점/);
     assert.match(facts, /수강편람 \d{4} \S+ 기준/);
     // course_kinds.csv 에 없는 과목은 실기/이론을 적지 않는다
-    if (!/실기\/이론\s*실기/.test(facts)) assert.match(facts, /확인 전/);
+    // 값이 있으면 근거도 함께 보여야 한다
+    assert.match(facts, /실기\/이론\s*(확인 전|(이론|실기|혼합)\s*근거: \S)/);
   });
 
   await check(`${label}: 동점 갈림 안내(SLS2002-01 2026-2)`, async () => {

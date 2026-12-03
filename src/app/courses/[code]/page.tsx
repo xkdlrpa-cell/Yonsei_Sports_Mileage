@@ -32,7 +32,7 @@ function CourseFacts({ course, basis }: { course: Course; basis: string | null }
         <div>
           <dt>실기/이론</dt>
           <dd>
-            {course.kind === "미분류" ? (
+            {course.kind === "미분류" || !course.kindSource ? (
               <>
                 <span className="muted">확인 전</span>
                 <span className="fact-note">수강편람에 실기/이론 칸이 없어, 학과 학생이 확인한 과목만 표시합니다</span>
@@ -40,7 +40,7 @@ function CourseFacts({ course, basis }: { course: Course; basis: string | null }
             ) : (
               <>
                 <b>{course.kind}</b>
-                {course.kindSource && <span className="fact-note">근거: {course.kindSource}</span>}
+                <span className="fact-note">근거: {course.kindSource}</span>
               </>
             )}
           </dd>
@@ -221,8 +221,10 @@ export default async function CoursePage({
     ?.filter((o) => o.course === code && (!section || o.section === section))
     .sort((a, b) => compareTerm(a, b))
     .pop();
-  // 과목 성격(평가 방식·강의 유형·주당 교시)을 읽은 학기: 분반과 상관없이 이 과목의 가장 최근 개설 학기
-  const latestAny = catalog?.filter((o) => o.course === code).sort((a, b) => compareTerm(a, b)).pop();
+  // 과목 성격(평가 방식·강의 유형·주당 교시)을 읽은 학기: 분반과 상관없이 이 과목이 실제로 열린 가장 최근 학기
+  // 폐강 학기는 기준으로 쓰지 않는다(csv.ts parseCatalogCsv 와 같은 규칙). 모두 폐강이면 가장 최근 학기
+  const ofCourse = catalog?.filter((o) => o.course === code).sort((a, b) => compareTerm(a, b)) ?? [];
+  const latestAny = ofCourse.filter((o) => !o.cancelled).pop() ?? ofCourse[ofCourse.length - 1];
   const otherAthlete = catalog?.some(
     (o) => o.course === code && o.section !== latestOffering?.section && o.restrictions.some((x) => x.kind === "athlete"),
   );

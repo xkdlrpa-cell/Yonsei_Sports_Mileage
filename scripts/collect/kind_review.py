@@ -53,9 +53,9 @@ def suggest(credits: int, hours: list[int], fac: Counter, cls: Counter) -> tuple
     practical_hours = credits == 1 and hours == [2]
     lecture_hours = credits == 3 and hours == [3]
     if fac and not cls and practical_hours:
-        return "실기", "모든 개설 분반이 운동시설에서 열림 · 1학점 주 2교시"
+        return "실기", "강의실이 적힌 개설 분반(폐강 제외)이 모두 운동시설 · 1학점 주 2교시"
     if cls and not fac and lecture_hours:
-        return "이론", "모든 개설 분반이 일반 강의실에서 열림 · 3학점 주 3교시"
+        return "이론", "강의실이 적힌 개설 분반(폐강 제외)이 모두 일반 강의실 · 3학점 주 3교시"
     why = []
     if fac and cls:
         why.append("운동시설과 일반 강의실을 함께 씀")
@@ -73,10 +73,12 @@ def suggest(credits: int, hours: list[int], fac: Counter, cls: Counter) -> tuple
 def build(raw_dir: Path, kinds_csv: Path) -> list[dict[str, str]]:
     current = {}
     if kinds_csv.exists():
-        current = {r["course"].upper(): r["kind"] for r in csv.DictReader(kinds_csv.open(encoding="utf-8"))}
+        # 엑셀에서 저장하면 BOM이 붙으므로 utf-8-sig 로 읽는다
+        current = {r["course"].upper(): r["kind"] for r in csv.DictReader(kinds_csv.open(encoding="utf-8-sig"))}
     by = defaultdict(list)
     for r in load_rows(raw_dir):
-        if r.get("subjtnb"):
+        # 폐강 분반은 수업이 열리지 않았으므로 근거에서 뺀다
+        if r.get("subjtnb") and str(r.get("rmvlcYn")) != "1":
             by[r["subjtnb"]].append(r)
     out = []
     for code, rows in sorted(by.items()):

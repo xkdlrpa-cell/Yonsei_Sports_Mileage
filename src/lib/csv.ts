@@ -135,8 +135,11 @@ export function parseCatalogCsv(text: string): Course[] {
   return [...byCode.entries()].map(([code, list]) => {
     list.sort((a, b) => `${a.syy}${a.smtDivCd}`.localeCompare(`${b.syy}${b.smtDivCd}`));
     const latest = list[list.length - 1];
-    // 강의 유형·주당 교시는 폐강 분반에서 비어 있을 수 있어, 값이 있는 가장 최근 분반에서 읽는다
-    const lastWith = (k: string) => [...list].reverse().find((r) => (r[k] ?? "") !== "")?.[k] ?? "";
+    // 평가 방식·강의 유형·주당 교시는 실제로 열린(폐강 아닌) 가장 최근 학기 분반에서 읽는다. 화면의 '기준 학기'도 같은 규칙이다.
+    // 모두 폐강이면 전체에서 고르고, 그 안에서도 값이 빈 칸은 건너뛴다
+    const open = list.filter((r) => r.cancelled !== "Y");
+    const pool = open.length ? open : list;
+    const lastWith = (k: string) => [...pool].reverse().find((r) => (r[k] ?? "") !== "")?.[k] ?? "";
     const hours = lastWith("hours");
     return {
       code: code.toUpperCase(),
@@ -144,7 +147,7 @@ export function parseCatalogCsv(text: string): Course[] {
       category: TYPE_TO_CATEGORY[latest.type] ?? "기타",
       // 실기/이론은 개설 목록에 없다. 정섭이 확인한 값만 course_kinds.csv 로 붙인다(applyCourseKinds)
       kind: "미분류" as CourseKind,
-      evaluation: latest.evaluation ?? "",
+      evaluation: lastWith("evaluation"),
       credits: Number(latest.credits) || 0,
       delivery: lastWith("delivery"),
       hours: /^[1-9]\d?$/.test(hours) ? Number(hours) : null,

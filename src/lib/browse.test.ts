@@ -197,6 +197,10 @@ describe("과목 성격(실기/이론·평가 방식·수업)", () => {
     const [c] = parseCatalogCsv(head + "2025,10,SLS2124,01,00,2,전선,1,레크리에이션실습,절대평가,대면강의,2,\n2026,10,SLS2124,01,00,2,전선,1,레크리에이션실습,절대평가,,,Y\n");
     expect([c.kind, c.evaluation, c.delivery, c.hours]).toEqual(["미분류", "절대평가", "대면강의", 2]);
   });
+  it("평가 방식도 폐강 학기가 아니라 실제로 열린 가장 최근 학기에서 읽는다", () => {
+    const [c] = parseCatalogCsv(head + "2025,10,SLS9000,01,00,2,전선,1,가,절대평가,대면강의,2,\n2026,10,SLS9000,01,00,2,전선,1,가,P/NP,대면강의,2,Y\n");
+    expect(c.evaluation).toBe("절대평가");
+  });
   it("hours 열이 없는 예전 CSV는 null", () => {
     const [c] = parseCatalogCsv("syy,smtDivCd,course,section,lab,grade,type,credits,name,evaluation,delivery\n2026,20,SLS1104,01,00,1,전기,1,수영(1),절대평가,대면강의\n");
     expect(c.hours).toBeNull();

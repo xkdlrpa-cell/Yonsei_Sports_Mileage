@@ -464,10 +464,6 @@ class BuildCatalogGuardTest(unittest.TestCase):
                 build_catalog.main(str(raw), str(out))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class KindReviewTest(unittest.TestCase):
     def test_rooms_keep_inner_parens(self):
         import kind_review
@@ -484,3 +480,8 @@ class KindReviewTest(unittest.TestCase):
         self.assertEqual(kind_review.suggest(1, [2], fac, cls)[0], "확인 필요")
         self.assertEqual(kind_review.suggest(1, [2], Counter(), cls)[0], "확인 필요")
         self.assertEqual(kind_review.suggest(3, [], Counter(), cls)[0], "확인 필요")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
